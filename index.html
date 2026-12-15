@@ -24,24 +24,24 @@
       width: 100%;
       height: var(--app-height);
       max-height: var(--app-height);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      background-color: #0f172a;
-      color: #f8fafc;
-      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
-      overscroll-behavior: none;
-    }
-
-    /* 平板開啟虛擬鍵盤時微調上方影片區高度，確保影片與下方輸入列同時可見 */
+    /* 平板開啟虛擬鍵盤時微調上方影片區高度，確保影片清晰可見且與下方輸入列同時顯示 */
     #topWorkspace {
-      height: 48%;
+      height: 49%;
       min-height: 215px;
       transition: height 0.15s ease, min-height 0.15s ease;
     }
     body.kb-open #topWorkspace {
-      height: 44%;
-      min-height: 158px;
+      height: 55%;
+      min-height: 205px;
+    }
+
+    #videoPlayer {
+      transform-origin: center center;
+      transition: transform 0.12s ease-out;
+      touch-action: none;
+    }
+    #videoPlayer.is-dragging {
+      transition: none;
     }
 
     .font-mono-num {
@@ -195,31 +195,35 @@
 
     <!-- 左側 (~58%)：暗色劇院影片播放器 + 底部時間軸控制列 -->
     <div class="w-[58%] flex flex-col min-w-0 bg-black border-r border-slate-800">
-      <div class="flex-1 relative flex items-center justify-center min-h-0 overflow-hidden bg-black">
+      <div id="videoViewport" class="flex-1 relative flex items-center justify-center min-h-0 overflow-hidden bg-black select-none">
         <!-- 空狀態提示 -->
-        <div id="emptyVideoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4 pointer-events-none">
+        <div id="emptyVideoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4 pointer-events-none z-10">
           <div class="w-11 h-11 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-xl mb-2">🎥</div>
           <p class="text-xs sm:text-sm font-semibold text-slate-200">請點擊上方「📂 匯入影片」選擇實驗影片</p>
           <p class="text-[11px] text-slate-400 mt-1">或點擊「⏱️ 載入測試計時影片」立即體驗連續取樣</p>
         </div>
 
-        <!-- 影片元件：playsinline 確保在 iPad / 平板上不會自動跳全螢幕 -->
-        <video id="videoPlayer" playsinline webkit-playsinline controls muted preload="auto" class="max-w-full max-h-full object-contain"></video>
+        <!-- 影片元件：移除原生 controls 避免 iPad 暫停時中央巨大播放鍵遮擋畫面數字 -->
+        <video id="videoPlayer" playsinline webkit-playsinline muted preload="auto" class="max-w-full max-h-full object-contain"></video>
       </div>
 
       <!-- 影片下方精簡控制列 -->
-      <div class="bg-slate-900 border-t border-slate-800 px-3 py-1.5 flex items-center gap-2.5 shrink-0">
-        <button id="playPauseBtn" type="button" class="touch-btn px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 flex items-center gap-1">
+      <div class="bg-slate-900 border-t border-slate-800 px-2.5 py-1 flex items-center gap-2 shrink-0">
+        <button id="playPauseBtn" type="button" class="touch-btn px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 flex items-center gap-1">
           <span id="playPauseIcon">▶</span>
           <span id="playPauseText">播放</span>
         </button>
 
         <input id="timelineSlider" type="range" min="0" max="10" step="0.001" value="0" class="timeline-slider flex-1 min-w-0" />
 
-        <div class="flex items-center gap-2 text-xs font-mono-num bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 shrink-0">
-          <span>目前時間: <strong id="currentTimeReadout" class="text-sky-400">0.000</strong> s</span>
+        <button id="videoZoomBtn" type="button" class="touch-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-mono-num font-bold text-emerald-300 shrink-0" title="切換影片畫面放大倍率（放大後可拖曳移動畫面）">
+          🔍 1.0x
+        </button>
+
+        <div class="flex items-center gap-1.5 text-xs font-mono-num bg-slate-950 px-2 py-1 rounded-lg border border-slate-800 shrink-0">
+          <span>時間: <strong id="currentTimeReadout" class="text-sky-400">0.000</strong> s</span>
           <span class="text-slate-600">|</span>
-          <span>目前影格: <strong id="currentFrameReadout" class="text-amber-400">#0</strong></span>
+          <span>影格: <strong id="currentFrameReadout" class="text-amber-400">#0</strong></span>
         </div>
       </div>
     </div>
@@ -420,11 +424,15 @@
         videoPrimed: false, // 平板瀏覽器需喚醒一次解碼器，currentTime 才會即時刷新畫面
         pendingSeekTime: null,
         knownDuration: null, // 用於修正 MediaRecorder 產生的 WebM 影片 duration === Infinity 問題
+        zoomLevel: 1,
+        panX: 0,
+        panY: 0,
         customCols: ['數據 1'],
         rows: [] // { frame: number, time: number, values: string[] }
       };
 
       const video = document.getElementById('videoPlayer');
+      const videoViewport = document.getElementById('videoViewport');
       const timelineSlider = document.getElementById('timelineSlider');
       const tableScrollWrapper = document.getElementById('tableScrollWrapper');
       const tableHead = document.getElementById('tableHead');
@@ -478,13 +486,13 @@
             state.customCols = saved.customCols.map((c, idx) => String(c || `數據 ${idx + 1}`));
           }
           if (Array.isArray(saved.rows)) {
-            state.rows = saved.rows.map((r) => {
-              const t = typeof r.time === 'number' && !Number.isNaN(r.time) ? r.time : 0;
-              const f = typeof r.frame === 'number' && !Number.isNaN(r.frame) ? r.frame : computeFrame(t);
-              const vals = Array.isArray(r.values) ? r.values.map((v) => String(v ?? '')) : [];
-              while (vals.length < state.customCols.length) vals.push('');
-              return { frame: f, time: t, values: vals.slice(0, state.customCols.length) };
-            });
+            state.rows = saved.rows.map((r) => ({
+              frame: typeof r.frame === 'number' ? r.frame : 0,
+              time: typeof r.time === 'number' ? r.time : 0,
+              values: Array.isArray(r.values)
+                ? state.customCols.map((_, idx) => String(r.values[idx] ?? ''))
+                : Array(state.customCols.length).fill('')
+            }));
           }
         } catch (err) {
           console.warn('讀取 localStorage 失敗:', err);
@@ -772,6 +780,14 @@
         });
 
         updateStepHintOnly();
+      }
+
+      function applyVideoTransform() {
+        video.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoomLevel})`;
+        const zoomBtn = document.getElementById('videoZoomBtn');
+        if (zoomBtn) {
+          zoomBtn.textContent = `🔍 ${state.zoomLevel.toFixed(1)}x`;
+        }
       }
 
       // =========================================================================
@@ -1504,52 +1520,97 @@
         });
 
         video.addEventListener('timeupdate', () => {
-          if (state.hasVideo) {
-            updateTimeReadout(video.currentTime || 0);
-          }
+          updateTimeReadout(video.currentTime);
         });
 
         video.addEventListener('seeked', () => {
-          if (state.hasVideo) {
-            updateTimeReadout(video.currentTime || 0);
-          }
+          updateTimeReadout(video.currentTime);
         });
 
         timelineSlider.addEventListener('input', (e) => {
-          const val = parseFloat(e.target.value);
-          if (!Number.isNaN(val)) {
-            seekVideoExact(val);
+          if (!state.hasVideo) return;
+          const targetSec = parseFloat(e.target.value);
+          if (!Number.isNaN(targetSec)) {
+            seekVideoExact(targetSec);
           }
         });
 
-        // 幀率 (FPS) 快捷按鈕與自訂輸入框
+        // 影片畫面放大倍率切換與單指拖曳平移（方便查看實驗小字讀數）
+        document.getElementById('videoZoomBtn').addEventListener('click', () => {
+          const levels = [1, 1.5, 2.2];
+          const nextIdx = (levels.indexOf(state.zoomLevel) + 1) % levels.length;
+          state.zoomLevel = levels[nextIdx];
+          if (state.zoomLevel === 1) {
+            state.panX = 0;
+            state.panY = 0;
+          }
+          applyVideoTransform();
+        });
+
+        let isPanning = false;
+        let panStartX = 0;
+        let panStartY = 0;
+        let basePanX = 0;
+        let basePanY = 0;
+
+        videoViewport.addEventListener('pointerdown', (e) => {
+          if (!state.hasVideo || state.zoomLevel <= 1) return;
+          isPanning = true;
+          panStartX = e.clientX;
+          panStartY = e.clientY;
+          basePanX = state.panX;
+          basePanY = state.panY;
+          video.classList.add('is-dragging');
+          try {
+            videoViewport.setPointerCapture(e.pointerId);
+          } catch (_) {}
+        });
+
+        videoViewport.addEventListener('pointermove', (e) => {
+          if (!isPanning) return;
+          state.panX = basePanX + (e.clientX - panStartX);
+          state.panY = basePanY + (e.clientY - panStartY);
+          applyVideoTransform();
+        });
+
+        const endPan = () => {
+          if (!isPanning) return;
+          isPanning = false;
+          video.classList.remove('is-dragging');
+        };
+        videoViewport.addEventListener('pointerup', endPan);
+        videoViewport.addEventListener('pointercancel', endPan);
+
+        // 幀率 (FPS) 快捷按鈕與自訂輸入
         document.querySelectorAll('.fps-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             const val = Number(btn.dataset.fps);
             if (val > 0) {
               state.fps = val;
               syncControlPanelUI(true);
-              updateTimeReadout(video.currentTime || state.startTime);
+              updateTimeReadout();
               saveState();
             }
           });
         });
 
-        const fpsInputEl = document.getElementById('fpsInput');
-        fpsInputEl.addEventListener('input', (e) => {
+        document.getElementById('fpsInput').addEventListener('input', (e) => {
           const val = parseFloat(e.target.value);
           if (!Number.isNaN(val) && val >= 1 && val <= 2000) {
             state.fps = val;
             syncControlPanelUI(true);
-            updateTimeReadout(video.currentTime || state.startTime);
+            updateTimeReadout();
             saveState();
           }
         });
-        fpsInputEl.addEventListener('blur', (e) => {
-          const val = parseFloat(e.target.value);
-          state.fps = !Number.isNaN(val) && val >= 1 && val <= 2000 ? val : 30;
-          syncControlPanelUI(false);
-          saveState();
+
+        // 手動點擊表格儲存格時防止外層頁面被虛擬鍵盤推走
+        tableBody.addEventListener('focusin', () => {
+          requestAnimationFrame(() => {
+            if (window.scrollY !== 0 || window.scrollX !== 0) {
+              window.scrollTo(0, 0);
+            }
+          });
         });
 
         // 取樣起點與間隔設定（允許自由輸入小數如 1.1、0.25，輸入中絕不覆寫輸入框文字）
