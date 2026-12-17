@@ -1,588 +1,1563 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>實驗影片固定間隔取樣與數據記錄器</title>
-  <!-- 載入 Tailwind CSS v3 CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- 載入字型：Inter、Noto Sans TC 與等寬數字字型 JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --app-height: 100dvh;
+      --bg-app: #0b1120;
+      --bg-panel: #0f172a;
+      --bg-surface: #1e293b;
+      --bg-input: #020617;
+      --border-subtle: #1e293b;
+      --border-mid: #334155;
+      --border-focus: #38bdf8;
+      --text-main: #f1f5f9;
+      --text-sub: #94a3b8;
+      --text-muted: #64748b;
+      --sky: #0ea5e9;
+      --sky-dark: #0284c7;
+      --emerald: #10b981;
+      --emerald-dark: #059669;
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-dark: #be123c;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
 
-    * {
+    *, *::before, *::after {
       box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
     }
 
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    #appShell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
       height: var(--app-height);
       max-height: var(--app-height);
       overflow: hidden;
-      background-color: #020617;
-      color: #f8fafc;
-      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-    }
-
-    /* 上方工作區比例：開啟平板虛擬鍵盤時微調高度，讓影片與目前輸入列同時清晰可見 */
-    #topWorkspace {
-      height: 49%;
-      min-height: 210px;
-      transition: height 0.15s ease, min-height 0.15s ease;
-    }
-    body.kb-open #topWorkspace {
-      height: 54%;
-      min-height: 176px;
-    }
-
-    /* 影片縮放與拖曳平移設定 */
-    #videoPlayer {
-      transform-origin: center center;
-      transition: transform 0.12s ease-out;
-      touch-action: none;
-    }
-    #videoPlayer.is-dragging {
-      transition: none;
+      background-color: var(--bg-app);
     }
 
     .font-mono-num {
-      font-family: 'JetBrains Mono', monospace;
+      font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
     }
 
-    /* 平板觸控友善捲軸 */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #0f172a;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #475569;
-      border-radius: 9999px;
+    /* 防止 iPadOS / iOS 聚焦時自動放大畫面 */
+    .no-ios-zoom {
+      font-size: 16px !important;
     }
 
-    /* 觸控按鈕防止雙擊縮放與提供按壓回饋 */
-    .touch-btn {
-      touch-action: manipulation;
-      user-select: none;
-      transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease;
+    button, select, input {
+      font-family: inherit;
     }
-    .touch-btn:active {
+
+    .touch-btn {
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      border: 1px solid transparent;
+      transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease, transform 0.08s ease;
+    }
+
+    .touch-btn:active:not(:disabled) {
       transform: scale(0.97);
     }
+
     .touch-btn:disabled {
-      opacity: 0.55;
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* 內建瀏覽器提示條 */
+    #webviewBanner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #78350f;
+      border-bottom: 1px solid #d97706;
+      color: #fef3c7;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    #dismissWebviewBannerBtn {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fef3c7;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    /* 頂部標題與匯入 / FPS 工具列 */
+    #topBar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    #topBar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .topbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .app-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #f8fafc;
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+      margin-right: 2px;
+    }
+
+    .btn-primary-sky {
+      background: var(--sky-dark);
+      color: #ffffff;
+      border-color: #38bdf8;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .btn-primary-sky:hover:not(:disabled) {
+      background: var(--sky);
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: #e2e8f0;
+      border-color: var(--border-mid);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #283548;
+    }
+
+    #videoNameBadge {
+      font-size: 11px;
+      color: var(--text-sub);
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .fps-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sub);
+      white-space: nowrap;
+    }
+
+    .fps-group {
+      display: flex;
+      align-items: center;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .fps-btn {
+      background: transparent;
+      color: var(--text-sub);
+      border-radius: 6px;
+      padding: 4px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      min-width: 30px;
+    }
+
+    .fps-btn.active {
+      background: var(--sky-dark);
+      color: #ffffff;
+    }
+
+    #fpsInput {
+      width: 56px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 7px;
+      color: var(--text-main);
+      padding: 3px 6px;
+      text-align: center;
+      font-weight: 700;
+      outline: none;
+    }
+
+    #fpsInput:focus {
+      border-color: var(--border-focus);
+    }
+
+    /* 上半部：影片與取樣設定區 */
+    #workspaceTop {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(275px, 0.9fr);
+      gap: 8px;
+      padding: 8px 10px 6px 10px;
+      height: clamp(235px, 46vh, 390px);
+      min-height: 190px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 679px) {
+      #workspaceTop {
+        grid-template-columns: 1fr;
+        height: auto;
+        max-height: 52vh;
+        overflow-y: auto;
+      }
+      #videoViewport {
+        min-height: 150px;
+      }
+    }
+
+    #videoPanel {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    #videoViewport {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #020617;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #videoViewport.is-zoomed {
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #videoViewport.is-dragging {
+      cursor: grabbing;
+    }
+
+    #videoTransformLayer {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    #videoPlayer {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #020617;
       pointer-events: none;
     }
 
-    /* 影片時間軸滑桿增大觸控面積 */
-    input[type="range"].timeline-slider {
-      -webkit-appearance: none;
-      appearance: none;
-      height: 28px;
-      background: transparent;
+    #videoEmptyState {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+      text-align: center;
+      z-index: 2;
+    }
+
+    .empty-icon {
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    .empty-desc {
+      font-size: 13px;
+      color: var(--text-sub);
+      margin: 0;
+    }
+
+    .empty-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    #videoZoomBadge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(2, 6, 23, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: #7dd3fc;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    #videoTransport {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 5px 8px;
+      background: #0d1526;
+      border-top: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .transport-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #playPauseBtn {
+      background: var(--sky-dark);
+      color: #fff;
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      min-width: 68px;
+      flex-shrink: 0;
+    }
+
+    #videoScrubber {
+      flex: 1;
+      min-width: 60px;
+      height: 24px;
+      accent-color: var(--sky);
       cursor: pointer;
     }
-    input[type="range"].timeline-slider::-webkit-slider-runnable-track {
-      height: 6px;
-      background: #334155;
-      border-radius: 999px;
-    }
-    input[type="range"].timeline-slider::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #38bdf8;
-      border: 2px solid #ffffff;
-      margin-top: -7px;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+
+    .step-mini-btn {
+      background: var(--bg-surface);
+      color: #e2e8f0;
+      border-color: var(--border-mid);
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
-    /* 所有文字／數值輸入框強制 16px，徹底避免 iPadOS / iOS Safari 聚焦時自動放大畫面 */
-    .no-ios-zoom {
-      font-size: 16px !important;
-      line-height: 1.25;
+    .readout-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: nowrap;
+      overflow: hidden;
     }
 
-    /* 鎖定欄位樣式（第 1 欄影格數、第 2 欄時間） */
-    .cell-locked {
-      background-color: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 6px 8px;
-      width: 100%;
-      font-size: 15px;
-      font-weight: 600;
-      cursor: not-allowed;
-      user-select: all;
-      outline: none;
+    .time-readout {
+      font-size: 11px;
+      color: var(--text-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* 可編輯數據儲存格高對比樣式 */
-    .cell-editable {
-      background-color: #020617;
-      border: 1.5px solid #475569;
-      border-radius: 8px;
-      padding: 6px 10px;
-      width: 100%;
-      color: #ffffff;
-      font-size: 16px;
-      font-weight: 500;
-      transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+    .time-readout strong {
+      color: #38bdf8;
+      font-weight: 800;
     }
-    .cell-editable:focus {
-      outline: none;
-      background-color: #0f172a;
+
+    .time-readout .frame-val {
+      color: #fbbf24;
+      font-weight: 800;
+    }
+
+    .zoom-group {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .zoom-btn {
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      color: var(--text-sub);
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .zoom-btn.active {
+      background: #0369a1;
       border-color: #38bdf8;
-      box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.35);
+      color: #ffffff;
     }
 
-    /* 修改模式下解鎖的影格數 / 時間輸入框高對比樣式 */
-    .cell-meta-editing {
-      background-color: #0f172a;
-      border: 1.5px solid #f59e0b;
+    /* 右側取樣間隔設定面板 */
+    #controlPanel {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 9px 11px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #f8fafc;
+      white-space: nowrap;
+    }
+
+    .panel-tip {
+      font-size: 11px;
+      color: var(--text-sub);
+      white-space: nowrap;
+    }
+
+    .field-block {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .field-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+
+    #stepComputedHint {
+      font-size: 11px;
+      font-weight: 700;
+      color: #38bdf8;
+      white-space: nowrap;
+    }
+
+    .field-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .setting-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
       border-radius: 8px;
-      padding: 6px 8px;
-      width: 100%;
-      font-size: 16px;
-      font-weight: 600;
-      transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
-    }
-    .cell-meta-editing:focus {
+      color: #f8fafc;
+      padding: 6px 9px;
+      font-weight: 700;
       outline: none;
-      background-color: #1e293b;
+    }
+
+    .setting-input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+    }
+
+    #useCurrentTimeBtn {
+      background: var(--bg-surface);
+      color: #e2e8f0;
+      border-color: var(--border-mid);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .unit-switch {
+      display: flex;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 8px;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+
+    .unit-btn {
+      background: transparent;
+      color: var(--text-sub);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .unit-btn.active {
+      background: var(--sky-dark);
+      color: #ffffff;
+    }
+
+    #startRecordingBtn {
+      width: 100%;
+      background: var(--emerald-dark);
+      border: 1px solid #34d399;
+      color: #ffffff;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    #startRecordingBtn:hover:not(:disabled) {
+      background: var(--emerald);
+    }
+
+    /* 下半部：數據記錄表區 */
+    #tableSection {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      margin: 0 10px 8px 10px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    #tableToolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 10px;
+      background: #131c31;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    #tableToolbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .table-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #f8fafc;
+      white-space: nowrap;
+    }
+
+    .count-badge {
+      background: #0c4a6e;
+      color: #7dd3fc;
+      border: 1px solid #0369a1;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .meta-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 8px;
+      padding: 2px 6px;
+    }
+
+    .meta-select-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sub);
+      white-space: nowrap;
+    }
+
+    #metaColumnModeSelect {
+      background: transparent;
+      color: #fbbf24;
+      border: none;
+      font-weight: 800;
+      font-size: 13px;
+      outline: none;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+
+    #metaColumnModeSelect option {
+      background: #0f172a;
+      color: #f1f5f9;
+    }
+
+    .stepper-group {
+      display: flex;
+      align-items: center;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .stepper-btn {
+      background: transparent;
+      color: #e2e8f0;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .stepper-btn:hover:not(:disabled) {
+      background: var(--bg-surface);
+    }
+
+    .stepper-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-mid);
+    }
+
+    .stepper-val {
+      padding: 0 7px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #7dd3fc;
+      white-space: nowrap;
+    }
+
+    #toggleEditModeBtn {
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    #toggleEditModeBtn.is-locked {
+      background: #1e293b;
+      border-color: #64748b;
+      color: #fbbf24;
+    }
+
+    #toggleEditModeBtn.is-editing {
+      background: #b45309;
       border-color: #fbbf24;
-      box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.35);
+      color: #ffffff;
     }
 
-    /* 修改模式時數據欄外框略帶琥珀色提示 */
-    body.edit-mode .cell-editable {
-      border-color: rgba(245, 158, 11, 0.65);
+    #copyTsvBtn {
+      background: var(--emerald-dark);
+      border-color: #34d399;
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
     }
 
-    @keyframes popInTop {
-      from {
-        opacity: 0;
-        transform: translateY(-14px) scale(0.97);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
+    #copyTsvBtn:hover:not(:disabled) {
+      background: var(--emerald);
     }
-    .animate-pop-top {
-      animation: popInTop 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+
+    #clearAllBtn {
+      background: rgba(190, 18, 60, 0.28);
+      border-color: #f43f5e;
+      color: #fecdd3;
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
     }
+
+    #clearAllBtn:hover:not(:disabled) {
+      background: rgba(190, 18, 60, 0.5);
+    }
+
+    #editModeBanner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 10px;
+      background: rgba(180, 83, 9, 0.24);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    #exitEditModeBtn {
+      background: #d97706;
+      color: #ffffff;
+      border-color: #fde68a;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #tableScrollWrap {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      position: relative;
+      background: #0a1120;
+    }
+
+    #dataTable {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: auto;
+      min-width: 100%;
+    }
+
+    #dataTable thead th {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: #172236;
+      border-bottom: 1px solid var(--border-mid);
+      border-right: 1px solid #24324a;
+      padding: 5px 6px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #e2e8f0;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    #dataTable thead th.th-idx {
+      width: 36px;
+      min-width: 36px;
+      text-align: center;
+      color: var(--text-sub);
+    }
+
+    #dataTable thead th.th-meta {
+      width: 106px;
+      min-width: 96px;
+      color: #fbbf24;
+    }
+
+    #dataTable thead th.th-meta.is-editing {
+      color: #fde68a;
+      background: #2b2316;
+    }
+
+    #dataTable thead th.th-data {
+      min-width: 140px;
+    }
+
+    #dataTable thead th.th-del {
+      width: 44px;
+      min-width: 44px;
+      text-align: center;
+      border-right: none;
+      color: var(--text-sub);
+    }
+
+    .col-header-inner {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .col-name-input {
+      flex: 1;
+      min-width: 80px;
+      background: var(--bg-input);
+      border: 1px solid #475569;
+      border-radius: 6px;
+      color: #f8fafc;
+      padding: 3px 7px;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .col-name-input:focus {
+      border-color: var(--border-focus);
+    }
+
+    .col-del-btn {
+      background: transparent;
+      color: #94a3b8;
+      border-radius: 5px;
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .col-del-btn:hover:not(:disabled) {
+      background: rgba(244, 63, 94, 0.24);
+      color: #fda4af;
+    }
+
+    #dataTable tbody tr {
+      transition: background-color 0.1s ease;
+    }
+
+    #dataTable tbody tr.active-row td {
+      background: rgba(14, 165, 233, 0.08);
+    }
+
+    #dataTable tbody td {
+      border-bottom: 1px solid #1e293b;
+      border-right: 1px solid #172033;
+      padding: 4px 5px;
+      vertical-align: middle;
+    }
+
+    #dataTable tbody td.td-idx {
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-sub);
+      user-select: none;
+    }
+
+    #dataTable tbody td.td-del {
+      text-align: center;
+      border-right: none;
+    }
+
+    .cell-input {
+      width: 100%;
+      border-radius: 7px;
+      padding: 6px 9px;
+      font-weight: 700;
+      outline: none;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #f8fafc;
+    }
+
+    .cell-input::placeholder {
+      color: #475569;
+      font-weight: 500;
+    }
+
+    .cell-input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.28);
+      background: #061326;
+    }
+
+    .cell-input.meta-locked {
+      background: #141e33;
+      border-color: #293852;
+      color: #fbbf24;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .cell-input.meta-locked:focus {
+      box-shadow: none;
+      border-color: #64748b;
+    }
+
+    .cell-input.meta-editable {
+      background: #1f190f;
+      border-color: #d97706;
+      color: #fde68a;
+      text-align: center;
+    }
+
+    .cell-input.meta-editable:focus {
+      border-color: #fbbf24;
+      box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.25);
+    }
+
+    .row-del-btn {
+      background: var(--bg-surface);
+      color: #cbd5e1;
+      border-color: #334155;
+      border-radius: 6px;
+      width: 30px;
+      height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .row-del-btn:hover {
+      background: rgba(244, 63, 94, 0.25);
+      border-color: #f43f5e;
+      color: #fda4af;
+    }
+
+    #tableEmptyHint {
+      padding: 20px 14px;
+      text-align: center;
+      color: var(--text-sub);
+      font-size: 13px;
+    }
+
+    /* 平板彈出虛擬鍵盤時的精簡高密度佈局，確保上方影片始終清晰可見 */
+    body.keyboard-open #topBar {
+      padding: 3px 8px;
+    }
+
+    body.keyboard-open .app-title {
+      font-size: 12px;
+    }
+
+    body.keyboard-open #videoNameBadge,
+    body.keyboard-open .panel-tip {
+      display: none;
+    }
+
+    body.keyboard-open #workspaceTop {
+      height: clamp(148px, 46%, 195px);
+      min-height: 135px;
+      padding: 4px 8px 3px 8px;
+      gap: 6px;
+    }
+
+    body.keyboard-open #videoTransport {
+      padding: 3px 6px;
+      gap: 2px;
+    }
+
+    body.keyboard-open #playPauseBtn {
+      padding: 3px 8px;
+      min-width: 58px;
+      font-size: 11px;
+    }
+
+    body.keyboard-open #controlPanel {
+      padding: 5px 8px;
+      gap: 3px;
+    }
+
+    body.keyboard-open .setting-input {
+      padding: 3px 7px;
+    }
+
+    body.keyboard-open #startRecordingBtn {
+      padding: 5px 8px;
+      font-size: 12px;
+    }
+
+    body.keyboard-open #tableSection {
+      margin: 0 8px 4px 8px;
+    }
+
+    body.keyboard-open #tableToolbar {
+      padding: 3px 8px;
+    }
+
+    body.keyboard-open .cell-input {
+      padding: 4px 7px;
+    }
+
+    /* 彈窗共通樣式 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 20px 16px;
+      overflow-y: auto;
+    }
+
+    .modal-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 460px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-card.end-card {
+      border: 2px solid #f59e0b;
+      max-width: 480px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-body {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      white-space: pre-line;
+    }
+
+    .modal-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .modal-btn {
+      border-radius: 10px;
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    #fallbackCopyTextarea {
+      width: 100%;
+      background: #020617;
+      border: 1px solid #475569;
+      border-radius: 10px;
+      color: #6ee7b7;
+      padding: 10px;
+      outline: none;
+      resize: vertical;
+    }
+
+    /* 提示通知 Toast */
+    #toastContainer {
+      position: fixed;
+      top: 52px;
+      right: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      max-width: 340px;
+      z-index: 100010;
+    }
+
+    .toast-item {
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.4;
+      color: #f8fafc;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .toast-item.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast-success { background: #065f46; border-color: #34d399; }
+    .toast-info    { background: #075985; border-color: #38bdf8; }
+    .toast-warn    { background: #92400e; border-color: #fbbf24; }
+    .toast-error   { background: #9f1239; border-color: #fb7185; }
   </style>
 </head>
 <body>
-
-  <!-- 1. App 內建瀏覽器 (WebView) 環境提醒橫幅 -->
-  <div id="webviewBanner" class="hidden bg-amber-400 text-slate-950 px-3 py-1.5 text-xs font-semibold flex items-center justify-between gap-2 shrink-0 z-50">
-    <div class="flex items-center gap-2 min-w-0">
-      <span class="px-1.5 py-0.5 bg-slate-900 text-amber-300 rounded text-[11px] font-bold shrink-0">瀏覽器提醒</span>
-      <span class="truncate sm:whitespace-normal">偵測到您正在使用 App 內建瀏覽器（如 LINE / FB），可能無法正常匯入影片或一鍵複製。請改用 <strong>Safari 或 Chrome 開啟</strong>。</span>
-    </div>
-    <button id="dismissWebviewBtn" type="button" class="touch-btn px-2.5 py-1 bg-slate-900/15 hover:bg-slate-900/25 rounded text-xs font-bold shrink-0">關閉</button>
-  </div>
-
-  <!-- 2. 頂部精簡控制列 -->
-  <header class="min-h-[46px] bg-slate-900 border-b border-slate-700/80 px-3 py-1 flex items-center justify-between gap-2 shrink-0 flex-wrap">
-    <!-- 左側：標題、匯入影片、測試計時影片 -->
-    <div class="flex items-center gap-2 min-w-0">
-      <h1 class="font-bold text-sm sm:text-base tracking-tight text-slate-100 truncate">
-        🎬 實驗影片固定間隔取樣記錄
-      </h1>
-
-      <label class="touch-btn cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-bold shadow-sm shrink-0">
-        <span>📂 匯入影片</span>
-        <input id="videoFileInput" type="file" accept="video/*" class="hidden" />
-      </label>
-
-      <button id="generateSampleBtn" type="button" class="touch-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold shrink-0" title="產生一段 12 秒計時器影片供立即測試">
-        <span id="generateSampleText">⏱️ 載入測試計時影片</span>
-      </button>
-
-      <span id="videoFileName" class="hidden xl:inline-block text-xs text-slate-400 truncate max-w-[160px]">尚未載入影片</span>
+  <div id="appShell">
+    <!-- 內建瀏覽器提示條（掃描 QR Code 用 LINE / FB 等開啟時自動顯示） -->
+    <div id="webviewBanner" class="hidden">
+      <span>⚠️ 偵測到您正使用 App 內建瀏覽器，建議點選右上角改以 <strong>Safari</strong> 或 <strong>Chrome</strong> 開啟，以免無法匯入影片或複製數據。</span>
+      <button id="dismissWebviewBannerBtn" type="button" class="touch-btn">知道了</button>
     </div>
 
-    <!-- 右側：影片幀率 (FPS) 設定 -->
-    <div class="flex items-center gap-1.5 shrink-0">
-      <span class="text-xs text-slate-300 font-semibold hidden md:inline">影片幀率 (FPS)：</span>
-      <div class="flex items-center gap-1">
-        <button type="button" data-fps="24" class="fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400">24</button>
-        <button type="button" data-fps="30" class="fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-bold bg-sky-600 border border-sky-400 text-white">30</button>
-        <button type="button" data-fps="60" class="fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400">60</button>
-        <button type="button" data-fps="120" class="fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400">120</button>
-        <button type="button" data-fps="240" class="fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400">240</button>
-      </div>
-      <input id="fpsInput" type="text" inputmode="decimal" autocomplete="off" value="30" aria-label="自訂幀率 FPS" class="no-ios-zoom w-[68px] bg-slate-950 border border-slate-600 rounded-md px-1.5 py-0.5 font-mono-num text-center text-slate-100 focus:outline-none focus:border-sky-400" />
-    </div>
-  </header>
-
-  <!-- 3. 上半部工作區：左右並排（左側影片檢視 + 右側取樣間隔設定） -->
-  <section id="topWorkspace" class="flex flex-row border-b border-slate-700 bg-slate-950 shrink-0">
-
-    <!-- 左側 (~58%)：暗色劇院影片播放器 + 底部時間軸控制列 -->
-    <div class="w-[58%] flex flex-col min-w-0 bg-black border-r border-slate-800">
-      <div id="videoViewport" class="flex-1 relative flex items-center justify-center min-h-0 overflow-hidden bg-black select-none">
-        <!-- 空狀態提示 -->
-        <div id="emptyVideoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4 pointer-events-none z-10">
-          <div class="w-11 h-11 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-xl mb-2">🎥</div>
-          <p class="text-xs sm:text-sm font-semibold text-slate-200">請點擊上方「📂 匯入影片」選擇實驗影片</p>
-          <p class="text-[11px] text-slate-400 mt-1">或點擊「⏱️ 載入測試計時影片」立即體驗連續取樣</p>
-        </div>
-
-        <!-- 影片元件：不加 controls，避免 iPad 暫停時中央巨大播放鍵遮擋畫面數字 -->
-        <video id="videoPlayer" playsinline webkit-playsinline muted preload="auto" class="max-w-full max-h-full object-contain"></video>
+    <!-- 頂部工具列：匯入影片 / 測試影片 / FPS 設定 -->
+    <header id="topBar">
+      <div class="topbar-group">
+        <span class="app-title">🎬 實驗影片固定間隔取樣記錄</span>
+        <button id="importVideoBtn" type="button" class="touch-btn btn-primary-sky">📂 匯入影片</button>
+        <input id="videoFileInput" type="file" accept="video/*" class="hidden">
+        <button id="testVideoBtn" type="button" class="touch-btn btn-secondary">⏱️ 載入測試計時影片</button>
+        <span id="videoNameBadge" title="尚未載入影片">尚未載入影片</span>
       </div>
 
-      <!-- 影片下方精簡控制列 -->
-      <div class="bg-slate-900 border-t border-slate-800 px-2.5 py-1 flex items-center gap-2 shrink-0">
-        <button id="playPauseBtn" type="button" class="touch-btn px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shrink-0 flex items-center gap-1">
-          <span id="playPauseIcon">▶</span>
-          <span id="playPauseText">播放</span>
-        </button>
-
-        <input id="timelineSlider" type="range" min="0" max="10" step="0.001" value="0" aria-label="影片時間軸" class="timeline-slider flex-1 min-w-0" />
-
-        <button id="videoZoomBtn" type="button" class="touch-btn px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-mono-num font-bold text-emerald-300 shrink-0" title="切換影片畫面放大倍率（放大後可拖曳移動畫面）">
-          🔍 1.0x
-        </button>
-
-        <div class="flex items-center gap-1.5 text-xs font-mono-num bg-slate-950 px-2 py-1 rounded-lg border border-slate-800 shrink-0">
-          <span>時間: <strong id="currentTimeReadout" class="text-sky-400">0.000</strong> s</span>
-          <span class="text-slate-600">|</span>
-          <span>影格: <strong id="currentFrameReadout" class="text-amber-400">#0</strong></span>
+      <div class="topbar-group">
+        <span class="fps-label">影片幀率 (FPS)：</span>
+        <div class="fps-group" id="fpsButtons">
+          <button type="button" class="touch-btn fps-btn" data-fps="24">24</button>
+          <button type="button" class="touch-btn fps-btn active" data-fps="30">30</button>
+          <button type="button" class="touch-btn fps-btn" data-fps="60">60</button>
+          <button type="button" class="touch-btn fps-btn" data-fps="120">120</button>
+          <button type="button" class="touch-btn fps-btn" data-fps="240">240</button>
         </div>
+        <input id="fpsInput" type="text" inputmode="decimal" value="30" class="no-ios-zoom font-mono-num" aria-label="自訂 FPS">
       </div>
-    </div>
+    </header>
 
-    <!-- 右側 (~42%)：取樣間隔設定控制卡 -->
-    <div class="w-[42%] bg-slate-900 p-2.5 sm:p-3 flex flex-col justify-between gap-2 overflow-y-auto">
-      <div class="space-y-2">
-        <div class="flex items-center justify-between border-b border-slate-800 pb-1">
-          <h2 class="text-xs sm:text-sm font-bold text-slate-100">⏱️ 取樣間隔設定</h2>
-          <span class="text-[11px] text-slate-400">按鍵盤 Enter 自動推進</span>
-        </div>
-
-        <!-- 取樣起點 (秒) -->
-        <div class="space-y-1">
-          <label for="startTimeInput" class="block text-xs font-semibold text-slate-300">取樣起點 (秒)</label>
-          <div class="flex items-center gap-1.5">
-            <input id="startTimeInput" type="text" inputmode="decimal" autocomplete="off" value="0" placeholder="0" class="no-ios-zoom flex-1 min-w-0 bg-slate-950 border border-slate-600 rounded-lg px-2.5 py-1 font-mono-num text-slate-100 focus:outline-none focus:border-sky-400" />
-            <button id="bringCurrentTimeBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-sky-300 shrink-0">
-              帶入目前時間
-            </button>
+    <!-- 上半區：影片畫面（無原生遮罩） + 固定間隔取樣設定 -->
+    <section id="workspaceTop">
+      <div id="videoPanel">
+        <div id="videoViewport">
+          <div id="videoTransformLayer">
+            <video id="videoPlayer" playsinline webkit-playsinline preload="auto" muted></video>
+          </div>
+          <div id="videoZoomBadge" class="hidden font-mono-num">1.0x（可拖曳平移）</div>
+          <div id="videoEmptyState">
+            <div class="empty-icon">🎥</div>
+            <p class="empty-desc">匯入實驗影片，或先載入內建 12 秒測試計時影片體驗連續記錄</p>
+            <div class="empty-actions">
+              <button id="emptyImportBtn" type="button" class="touch-btn btn-primary-sky">📂 匯入本機影片</button>
+              <button id="emptyTestBtn" type="button" class="touch-btn btn-secondary">⏱️ 載入測試計時影片</button>
+            </div>
           </div>
         </div>
 
-        <!-- 每次前進間隔 (數值 + 秒/影格單位切換) -->
-        <div class="space-y-1">
-          <div class="flex items-center justify-between gap-1">
-            <label for="stepValueInput" class="block text-xs font-semibold text-slate-300">每次前進間隔</label>
-            <span id="stepEquivalentHint" class="text-xs font-mono-num text-sky-400 font-semibold">= 5.000 秒</span>
+        <div id="videoTransport">
+          <div class="transport-row">
+            <button id="playPauseBtn" type="button" class="touch-btn">▶ 播放</button>
+            <input id="videoScrubber" type="range" min="0" max="10" step="0.001" value="0" aria-label="影片時間軸">
+            <button id="stepBackBtn" type="button" class="touch-btn step-mini-btn" title="後退一個指定間隔">◀ 後退</button>
+            <button id="stepFwdBtn" type="button" class="touch-btn step-mini-btn" title="前進一個指定間隔">前進 ▶</button>
           </div>
-          <div class="flex items-center gap-1.5">
-            <input id="stepValueInput" type="text" inputmode="decimal" autocomplete="off" value="5" placeholder="5" class="no-ios-zoom w-24 sm:w-28 bg-slate-950 border border-slate-600 rounded-lg px-2.5 py-1 font-mono-num text-slate-100 focus:outline-none focus:border-sky-400" />
-            <div class="flex-1 grid grid-cols-2 bg-slate-950 border border-slate-600 rounded-lg p-0.5">
-              <button type="button" data-unit="seconds" class="step-unit-btn touch-btn py-1 rounded-md text-xs font-bold bg-sky-600 text-white">秒 (s)</button>
-              <button type="button" data-unit="frames" class="step-unit-btn touch-btn py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white">影格 (frames)</button>
+          <div class="readout-row">
+            <div class="time-readout font-mono-num">
+              目前時間：<strong id="currentTimeReadout">0.000 s</strong>
+              <span id="durationReadout"></span>
+              ｜ 目前影格：<span id="currentFrameReadout" class="frame-val">#0</span>
+            </div>
+            <div class="zoom-group" aria-label="畫面縮放倍率">
+              <button id="zoom1Btn" type="button" class="touch-btn zoom-btn active" data-zoom="1">1.0x</button>
+              <button id="zoom15Btn" type="button" class="touch-btn zoom-btn" data-zoom="1.5">1.5x</button>
+              <button id="zoom22Btn" type="button" class="touch-btn zoom-btn" data-zoom="2.2">2.2x</button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 連續記錄主要 CTA 與手動微調按鈕 -->
-      <div class="space-y-1.5 pt-1">
-        <button id="startRecordingBtn" type="button" class="touch-btn w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md flex items-center justify-center gap-1.5">
-          <span>▶ 從起點開始連續記錄</span>
-        </button>
-
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="stepBackBtn" type="button" class="touch-btn py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-200">
-            ◀ 後退間隔
-          </button>
-          <button id="stepForwardBtn" type="button" class="touch-btn py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-slate-200">
-            前進間隔 ▶
-          </button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 4. 下半部工作區：實驗數據記錄表 -->
-  <section class="flex-1 flex flex-col min-h-0 bg-slate-900">
-
-    <!-- 表格工具列（已修復漏閉合標籤與遺失的欄數控制項） -->
-    <div class="px-3 py-1.5 bg-slate-800/95 border-b border-slate-700 flex items-center justify-between gap-2 shrink-0 flex-wrap">
-      <!-- 左側：標題、列數控制、欄數控制 -->
-      <div class="flex items-center gap-2 flex-wrap">
-        <div class="flex items-center gap-1.5">
-          <span class="font-bold text-xs sm:text-sm text-slate-100">📊 實驗數據記錄表</span>
-          <span id="rowCountBadge" class="px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 font-mono-num text-xs font-bold text-emerald-400">0 列</span>
+      <aside id="controlPanel">
+        <div class="panel-header">
+          <span class="panel-title">⏱️ 取樣間隔設定</span>
+          <span class="panel-tip">鍵盤 Enter 自動推進</span>
         </div>
 
-        <!-- 列數控制 -->
-        <div class="inline-flex items-center bg-slate-950 border border-slate-600 rounded-lg p-0.5 gap-1">
-          <button id="decRowBtn" type="button" class="touch-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">− 刪末列</button>
-          <button id="incRowBtn" type="button" class="touch-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">+ 新增列</button>
+        <div class="field-block">
+          <div class="field-label-row">
+            <label class="field-label" for="startTimeInput">取樣起點 (秒)</label>
+          </div>
+          <div class="field-input-row">
+            <input id="startTimeInput" type="text" inputmode="decimal" value="0" placeholder="例如 1.2" class="setting-input no-ios-zoom font-mono-num">
+            <button id="useCurrentTimeBtn" type="button" class="touch-btn">帶入目前時間</button>
+          </div>
         </div>
 
-        <!-- 數據欄數控制 -->
-        <div class="inline-flex items-center bg-slate-950 border border-slate-600 rounded-lg p-0.5 gap-1">
-          <button id="decColBtn" type="button" class="touch-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">− 減欄</button>
-          <span id="colCountDisplay" class="min-w-[24px] text-center font-mono-num text-xs font-bold text-sky-400 px-1">1</span>
-          <button id="incColBtn" type="button" class="touch-btn px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">+ 增欄</button>
+        <div class="field-block">
+          <div class="field-label-row">
+            <label class="field-label" for="stepValueInput">每次前進間隔</label>
+            <span id="stepComputedHint" class="font-mono-num">= 5.000 秒</span>
+          </div>
+          <div class="field-input-row">
+            <input id="stepValueInput" type="text" inputmode="decimal" value="5" placeholder="例如 1.5" class="setting-input no-ios-zoom font-mono-num">
+            <div class="unit-switch">
+              <button id="unitSecBtn" type="button" class="touch-btn unit-btn active">秒 (s)</button>
+              <button id="unitFrameBtn" type="button" class="touch-btn unit-btn">影格</button>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <!-- 右側：模式切換、一鍵複製與清除重設 -->
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <button id="toggleEditModeBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-sm inline-flex items-center gap-1" title="切換鎖定模式與修改模式">
-          <span id="toggleEditModeIcon">🔒</span>
-          <span id="toggleEditModeText">鎖定模式</span>
-        </button>
-        <button id="copyTsvBtn" type="button" class="touch-btn px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm">
-          📋 一鍵複製 (Excel / Google 試算表)
-        </button>
-        <button id="clearAllBtn" type="button" class="touch-btn px-2.5 py-1.5 rounded-lg bg-transparent hover:bg-rose-950/60 border border-rose-500/60 text-rose-300 text-xs font-semibold">
-          🗑️ 清除重設
-        </button>
-      </div>
-    </div>
+        <button id="startRecordingBtn" type="button" class="touch-btn">▶ 從起點開始連續記錄</button>
+      </aside>
+    </section>
 
-    <!-- 修改模式提示條（僅於修改模式顯示） -->
-    <div id="editModeBanner" class="hidden px-3 py-1 bg-amber-500/15 border-b border-amber-500/40 text-amber-200 text-xs font-medium flex items-center justify-between gap-2 shrink-0">
-      <span>✏️ 修改模式已開啟：可自由修改「影格數」、「時間 (s)」與所有數據欄（改影格／時間會依 FPS 雙向換算並同步畫面；按 Enter 僅移至下一格，不會新增空白列）</span>
-      <button id="bannerDoneEditBtn" type="button" class="touch-btn px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold shrink-0">完成並鎖定</button>
-    </div>
+    <!-- 下半區：數據記錄表格 -->
+    <section id="tableSection">
+      <div id="tableToolbar">
+        <div class="toolbar-left">
+          <span class="table-title">📊 實驗數據記錄表</span>
+          <span id="rowCountBadge" class="count-badge font-mono-num">0 列</span>
 
-    <!-- 獨立捲動表格容器 -->
-    <div id="tableScrollWrapper" class="flex-1 overflow-auto min-h-0 bg-slate-950">
-      <table class="w-full border-collapse text-left">
-        <thead id="tableHead" class="sticky top-0 z-10 shadow-sm"></thead>
-        <tbody id="tableBody" class="divide-y divide-slate-800/80"></tbody>
-      </table>
-    </div>
-  </section>
+          <div class="meta-select-wrap" title="選擇顯示與複製到試算表的前置欄位">
+            <span class="meta-select-label">前置欄</span>
+            <select id="metaColumnModeSelect" class="no-ios-zoom" aria-label="前置欄位顯示選項">
+              <option value="time">時間 (s)</option>
+              <option value="frame">影格數</option>
+              <option value="both">影格數＋時間</option>
+            </select>
+          </div>
 
-  <!-- 5. 影片結尾邊界通知彈窗 (z-index: 99999，顯示於上方中央，避免被平板虛擬鍵盤遮擋) -->
-  <div id="endOfVideoModal" style="z-index: 99999; padding-top: 6vh;" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm flex items-start justify-center px-4">
-    <div id="endOfVideoCard" class="animate-pop-top bg-slate-900 border-2 border-amber-400 rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-3.5 shadow-2xl">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs sm:text-sm font-extrabold tracking-wide">
-          🏁 已到達影片結尾，無法再前進指定間隔
-        </span>
-      </div>
+          <div class="stepper-group" aria-label="列數調整">
+            <button id="decRowBtn" type="button" class="touch-btn stepper-btn">− 刪末列</button>
+            <span class="stepper-divider"></span>
+            <button id="incRowBtn" type="button" class="touch-btn stepper-btn">+ 新增列</button>
+          </div>
 
-      <div class="grid grid-cols-3 gap-2 bg-slate-950/90 border border-slate-700 rounded-xl p-2.5 text-center font-mono-num">
-        <div>
-          <div class="text-[11px] text-slate-400">目前時間</div>
-          <div id="endModalCurrentTime" class="text-xs sm:text-sm font-bold text-sky-400 mt-0.5">0.000 s</div>
+          <div class="stepper-group" aria-label="數據欄數調整">
+            <button id="decColBtn" type="button" class="touch-btn stepper-btn" title="減少一個數據欄">− 減欄</button>
+            <span class="stepper-divider"></span>
+            <span id="colCountDisplay" class="stepper-val font-mono-num">1 欄</span>
+            <span class="stepper-divider"></span>
+            <button id="incColBtn" type="button" class="touch-btn stepper-btn" title="新增一個數據欄">+ 增欄</button>
+          </div>
         </div>
-        <div class="border-x border-slate-800">
-          <div class="text-[11px] text-slate-400">指定前進間隔</div>
-          <div id="endModalStepInfo" class="text-xs sm:text-sm font-bold text-amber-300 mt-0.5">5.000 s</div>
-        </div>
-        <div>
-          <div class="text-[11px] text-slate-400">影片總長</div>
-          <div id="endModalTotalDuration" class="text-xs sm:text-sm font-bold text-emerald-400 mt-0.5">12.000 s</div>
+
+        <div class="toolbar-right">
+          <button id="toggleEditModeBtn" type="button" class="touch-btn is-locked">🔒 鎖定模式</button>
+          <button id="copyTsvBtn" type="button" class="touch-btn">📋 一鍵複製 (Excel / 試算表)</button>
+          <button id="clearAllBtn" type="button" class="touch-btn">🗑️ 清除重設</button>
         </div>
       </div>
 
-      <p id="endModalMessage" class="text-xs sm:text-sm font-medium text-slate-200 leading-relaxed">
-        影片已停在最後一幀，無法再完整前進指定的間隔。您可以直接複製目前已記錄的實驗數據。
-      </p>
+      <div id="editModeBanner" class="hidden">
+        <span>✏️ 目前為<strong>修改模式</strong>：已解鎖時間與影格欄位（兩者自動雙向換算並預覽影片）；按 Enter 僅切換欄位，不會自動新增列。</span>
+        <button id="exitEditModeBtn" type="button" class="touch-btn">完成並鎖定</button>
+      </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-        <button id="endModalCopyBtn" type="button" class="touch-btn py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-md flex items-center justify-center gap-1.5">
-          <span>📋 一鍵複製數據 (貼到試算表)</span>
-        </button>
-        <button id="endModalCloseBtn" type="button" class="touch-btn py-3 px-4 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-500 text-white text-sm font-bold flex items-center justify-center">
-          知道了 (關閉)
-        </button>
+      <div id="tableScrollWrap">
+        <table id="dataTable">
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+        <div id="tableEmptyHint" class="hidden">尚無數據列，點擊「▶ 從起點開始連續記錄」或「+ 新增列」開始記錄。</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 通用確認彈窗（取代易遭平板內建瀏覽器封鎖的 window.confirm） -->
+  <div id="confirmModal" style="z-index: 99990;" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="confirmTitle" class="modal-title">請確認操作</h3>
+      <p id="confirmMessage" class="modal-body"></p>
+      <div class="modal-actions">
+        <button id="confirmCancelBtn" type="button" class="touch-btn btn-secondary modal-btn">取消</button>
+        <button id="confirmOkBtn" type="button" class="touch-btn modal-btn" style="background: #be123c; border-color: #fb7185; color: #fff;">確定</button>
       </div>
     </div>
   </div>
 
-  <!-- 從起點開始記錄時，若表格內已有資料的確認視窗 -->
-  <div id="startActionModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-8 px-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
-      <h3 class="font-bold text-base text-slate-100">表格內已有紀錄資料</h3>
-      <p class="text-xs text-slate-300 leading-relaxed">請選擇要從第 1 列重新對齊起點時間並開始記錄，或是保留現有資料並在最下方新增一筆起點列繼續記錄：</p>
-      <div class="flex flex-wrap justify-end gap-2 pt-1">
-        <button id="cancelStartModalBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">取消</button>
-        <button id="appendStartRowBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">新增起點列繼續</button>
-        <button id="overwriteStartRowBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">從第 1 列開始記錄</button>
+  <!-- 影片結尾通知彈窗（置頂顯示，避開平板虛擬鍵盤遮擋） -->
+  <div id="endOfVideoModal" style="z-index: 99999;" class="modal-backdrop hidden">
+    <div class="modal-card end-card">
+      <h3 class="modal-title">🏁 已到達影片結尾</h3>
+      <p id="endModalBody" class="modal-body"></p>
+      <div class="modal-actions">
+        <button id="endModalCopyBtn" type="button" class="touch-btn modal-btn" style="background: #059669; border-color: #34d399; color: #fff;">📋 複製數據貼到試算表</button>
+        <button id="endModalCloseBtn" type="button" class="touch-btn btn-secondary modal-btn">知道了</button>
       </div>
     </div>
   </div>
 
-  <!-- 刪除已有數據的欄位時確認視窗（取代原生 confirm） -->
-  <div id="deleteColConfirmModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-8 px-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl">
-      <h3 class="font-bold text-base text-rose-400">確認刪除此數據欄位？</h3>
-      <p id="deleteColConfirmText" class="text-xs text-slate-300 leading-relaxed">此欄位內已有紀錄數據，刪除後該欄資料將一併移除。</p>
-      <div class="flex justify-end gap-2 pt-1">
-        <button id="cancelDeleteColBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-semibold">取消</button>
-        <button id="confirmDeleteColBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">確定刪除</button>
+  <!-- 剪貼簿權限受限時的手動全選複製視窗（層級高於結尾彈窗） -->
+  <div id="fallbackCopyModal" style="z-index: 100000;" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width: 520px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+        <h3 class="modal-title" style="font-size: 15px;">手動複製數據（TSV 格式）</h3>
+        <button id="closeFallbackCopyBtn" type="button" class="touch-btn btn-secondary" style="padding: 5px 10px;">關閉</button>
       </div>
+      <p class="modal-body" style="font-size: 12px;">目前瀏覽器限制自動寫入剪貼簿，請長按下方已全選的內容並點選「拷貝」，即可直接貼上至 Excel 或 Google 試算表：</p>
+      <textarea id="fallbackCopyTextarea" readonly rows="6" class="no-ios-zoom font-mono-num"></textarea>
     </div>
   </div>
 
-  <!-- 清除重設確認視窗 -->
-  <div id="clearConfirmModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-8 px-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl">
-      <h3 class="font-bold text-base text-rose-400">確認清除全部資料列？</h3>
-      <p class="text-xs text-slate-300 leading-relaxed">此操作會清空目前所有已記錄的實驗數據列，確定要清除嗎？</p>
-      <div class="flex justify-end gap-2 pt-1">
-        <button id="cancelClearModalBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-semibold">取消</button>
-        <button id="confirmClearModalBtn" type="button" class="touch-btn px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold">確定清除</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 剪貼簿權限受限時的手動全選複製視窗 -->
-  <div id="fallbackCopyModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-6 px-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-4 space-y-3 shadow-2xl">
-      <div class="flex items-center justify-between">
-        <h3 class="font-bold text-base text-slate-100">手動複製數據（TSV 格式）</h3>
-        <button id="closeFallbackCopyBtn" type="button" class="touch-btn px-3 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold">關閉</button>
-      </div>
-      <p class="text-xs text-slate-300">目前瀏覽器限制自動寫入剪貼簿，請長按下方已全選的內容並點選「拷貝」，即可直接貼上至 Excel 或 Google 試算表：</p>
-      <textarea id="fallbackCopyTextarea" readonly rows="6" class="no-ios-zoom w-full bg-slate-950 border border-slate-600 rounded-xl p-2.5 font-mono-num text-emerald-300 focus:outline-none"></textarea>
-    </div>
-  </div>
-
-  <!-- 輕量提示通知 (Toast，顯示於右上角避免被平板虛擬鍵盤遮蔽) -->
-  <div id="toastContainer" style="z-index: 99998;" class="fixed top-14 right-4 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+  <!-- 輕量提示通知 (Toast，層級高於所有彈窗) -->
+  <div id="toastContainer"></div>
 
   <script>
-    (function () {
+    (() => {
       'use strict';
 
-      // =========================================================================
-      // 1. 常數、狀態管理與 DOM 參照
-      // =========================================================================
-      const STORAGE_KEY = 'video_interval_sampler_state_v2';
-      const BOUNDARY_TOLERANCE = 0.005; // 5ms 浮點數誤差容許值
-      const ZOOM_LEVELS = [1, 1.5, 2.2, 3.0];
+      const STORAGE_KEY = 'web_video_interval_logger_v4';
+      const VALID_FPS_PRESETS = [24, 30, 60, 120, 240];
 
+      // === 應用程式狀態 ===
       const state = {
         fps: 30,
         startTime: 0,
         stepValue: 5,
-        stepUnit: 'seconds', // 'seconds' | 'frames'
+        stepUnit: 'sec',          // 'sec' | 'frame'
+        metaColumnMode: 'time',   // 'time' | 'frame' | 'both'
+        editMode: false,
+        columns: [{ id: 'col_1', name: '數據 1' }],
+        rows: [],                 // [{ id, frame, time, values: [] }]
         hasVideo: false,
-        videoPrimed: false, // 平板瀏覽器需喚醒一次解碼器，currentTime 才會即時重繪畫面
-        isResolvingDuration: false, // 解析 MediaRecorder WebM 真實總長期間暫停結尾檢查
-        knownDuration: null, // 修正 WebM 影片 duration === Infinity 問題
         currentObjectUrl: null,
-        isGeneratingSample: false,
-        seekToken: 0,
-        pendingBoundaryCheck: null, // { baseTime, stepSec, nextTime, targetRowIdx }
-        zoomLevel: 1,
+        knownDuration: null,
+        isTestVideo: false,
+        videoPrimed: false,
+        loadToken: 0,
+        seekSeq: 0,
+        pendingBoundaryCheck: null,
+        boundaryFallbackTimer: null,
+        playRafId: null,
+        isScrubbing: false,
+        zoom: 1,
         panX: 0,
         panY: 0,
-        isDraggingSlider: false,
-        editMode: false, // false: 鎖定模式（鎖定影格數與時間欄）；true: 修改模式（全部解鎖且按 Enter 不新增列）
-        lastLockToastAt: 0,
+        activeRowIdx: -1,
         endModalOpenedAt: 0,
-        pendingDeleteColIndex: null,
-        customCols: ['數據 1'],
-        rows: [] // { frame: number, time: number, values: string[] }
+        confirmCallback: null,
+        isGeneratingTest: false
       };
 
-      // 快取常用 DOM 元件
-      const video = document.getElementById('videoPlayer');
-      const videoViewport = document.getElementById('videoViewport');
-      const emptyVideoPlaceholder = document.getElementById('emptyVideoPlaceholder');
+      // === DOM 快取 ===
+      const webviewBanner = document.getElementById('webviewBanner');
+      const dismissWebviewBannerBtn = document.getElementById('dismissWebviewBannerBtn');
+
+      const importVideoBtn = document.getElementById('importVideoBtn');
       const videoFileInput = document.getElementById('videoFileInput');
-      const videoFileName = document.getElementById('videoFileName');
-      const generateSampleBtn = document.getElementById('generateSampleBtn');
-      const generateSampleText = document.getElementById('generateSampleText');
+      const testVideoBtn = document.getElementById('testVideoBtn');
+      const videoNameBadge = document.getElementById('videoNameBadge');
+      const fpsButtons = document.querySelectorAll('.fps-btn');
+      const fpsInput = document.getElementById('fpsInput');
+
+      const videoViewport = document.getElementById('videoViewport');
+      const videoTransformLayer = document.getElementById('videoTransformLayer');
+      const video = document.getElementById('videoPlayer');
+      const videoEmptyState = document.getElementById('videoEmptyState');
+      const videoZoomBadge = document.getElementById('videoZoomBadge');
+      const emptyImportBtn = document.getElementById('emptyImportBtn');
+      const emptyTestBtn = document.getElementById('emptyTestBtn');
+
       const playPauseBtn = document.getElementById('playPauseBtn');
-      const playPauseIcon = document.getElementById('playPauseIcon');
-      const playPauseText = document.getElementById('playPauseText');
-      const timelineSlider = document.getElementById('timelineSlider');
-      const videoZoomBtn = document.getElementById('videoZoomBtn');
+      const videoScrubber = document.getElementById('videoScrubber');
+      const stepBackBtn = document.getElementById('stepBackBtn');
+      const stepFwdBtn = document.getElementById('stepFwdBtn');
       const currentTimeReadout = document.getElementById('currentTimeReadout');
       const currentFrameReadout = document.getElementById('currentFrameReadout');
-      const fpsInput = document.getElementById('fpsInput');
+      const durationReadout = document.getElementById('durationReadout');
+      const zoomBtns = document.querySelectorAll('.zoom-btn');
+
       const startTimeInput = document.getElementById('startTimeInput');
+      const useCurrentTimeBtn = document.getElementById('useCurrentTimeBtn');
       const stepValueInput = document.getElementById('stepValueInput');
-      const stepEquivalentHint = document.getElementById('stepEquivalentHint');
-      const tableScrollWrapper = document.getElementById('tableScrollWrapper');
+      const stepComputedHint = document.getElementById('stepComputedHint');
+      const unitSecBtn = document.getElementById('unitSecBtn');
+      const unitFrameBtn = document.getElementById('unitFrameBtn');
+      const startRecordingBtn = document.getElementById('startRecordingBtn');
+
+      const rowCountBadge = document.getElementById('rowCountBadge');
+      const metaColumnModeSelect = document.getElementById('metaColumnModeSelect');
+      const decRowBtn = document.getElementById('decRowBtn');
+      const incRowBtn = document.getElementById('incRowBtn');
+      const decColBtn = document.getElementById('decColBtn');
+      const colCountDisplay = document.getElementById('colCountDisplay');
+      const incColBtn = document.getElementById('incColBtn');
+      const toggleEditModeBtn = document.getElementById('toggleEditModeBtn');
+      const copyTsvBtn = document.getElementById('copyTsvBtn');
+      const clearAllBtn = document.getElementById('clearAllBtn');
+      const editModeBanner = document.getElementById('editModeBanner');
+      const exitEditModeBtn = document.getElementById('exitEditModeBtn');
+
+      const tableScrollWrap = document.getElementById('tableScrollWrap');
       const tableHead = document.getElementById('tableHead');
       const tableBody = document.getElementById('tableBody');
-      const toastContainer = document.getElementById('toastContainer');
+      const tableEmptyHint = document.getElementById('tableEmptyHint');
+
+      const confirmModal = document.getElementById('confirmModal');
+      const confirmTitle = document.getElementById('confirmTitle');
+      const confirmMessage = document.getElementById('confirmMessage');
+      const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+      const confirmOkBtn = document.getElementById('confirmOkBtn');
+
       const endOfVideoModal = document.getElementById('endOfVideoModal');
-      const startActionModal = document.getElementById('startActionModal');
-      const deleteColConfirmModal = document.getElementById('deleteColConfirmModal');
-      const clearConfirmModal = document.getElementById('clearConfirmModal');
+      const endModalBody = document.getElementById('endModalBody');
+      const endModalCopyBtn = document.getElementById('endModalCopyBtn');
+      const endModalCloseBtn = document.getElementById('endModalCloseBtn');
+
       const fallbackCopyModal = document.getElementById('fallbackCopyModal');
+      const closeFallbackCopyBtn = document.getElementById('closeFallbackCopyBtn');
+      const fallbackCopyTextarea = document.getElementById('fallbackCopyTextarea');
 
-      // =========================================================================
-      // 2. 數值與時間換算工具函式
-      // =========================================================================
-      function cleanTimeNumber(sec) {
-        const num = Number(sec);
-        if (!Number.isFinite(num) || num < 0) return 0;
-        return Math.round(num * 1000) / 1000;
+      const toastContainer = document.getElementById('toastContainer');
+
+      // === 工具函式 ===
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       }
 
-      function formatTime3(sec) {
-        return cleanTimeNumber(sec).toFixed(3);
+      function normalizeNumericString(raw) {
+        return String(raw ?? '')
+          .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+          .replace(/[．。，,]/g, '.')
+          .replace(/[－—–]/g, '-')
+          .trim();
       }
 
-      // 相容全形／半形小數點且不吃掉輸入中的尾端小數點（如 "1."、"1.1"）
-      function normalizeDecimalInput(raw) {
-        let s = String(raw ?? '').replace(/[。．]/g, '.').replace(/[^\d.]/g, '');
-        const firstDot = s.indexOf('.');
-        if (firstDot !== -1) {
-          s = s.slice(0, firstDot + 1) + s.slice(firstDot + 1).replace(/\./g, '');
+      function parseDecimalInput(raw, { allowZero = true, allowNegative = false } = {}) {
+        const s = normalizeNumericString(raw);
+        if (s === '' || s === '.' || s === '-' || s === '-.') return null;
+        if (!/^-?\d*(\.\d*)?$/.test(s)) return null;
+        const n = Number(s);
+        if (!Number.isFinite(n)) return null;
+        if (!allowNegative && n < 0) return null;
+        if (!allowZero && n <= 0) return null;
+        return n;
+      }
+
+      function cleanTimeNumber(t) {
+        const n = Number(t);
+        if (!Number.isFinite(n) || n < 0) return 0;
+        return Math.round(n * 10000) / 10000;
+      }
+
+      function formatTime3(t) {
+        return cleanTimeNumber(t).toFixed(3);
+      }
+
+      function formatCompactNumber(n) {
+        if (!Number.isFinite(n)) return '0';
+        return String(Math.round(n * 10000) / 10000);
+      }
+
+      function calcFrameFromTime(t) {
+        return Math.max(0, Math.round(cleanTimeNumber(t) * state.fps));
+      }
+
+      function calcTimeFromFrame(f) {
+        const safeF = Math.max(0, Math.round(Number(f) || 0));
+        return cleanTimeNumber(safeF / state.fps);
+      }
+
+      function getLiveStartTime() {
+        const parsed = parseDecimalInput(startTimeInput.value, { allowZero: true, allowNegative: false });
+        if (parsed !== null) {
+          state.startTime = cleanTimeNumber(parsed);
         }
-        return s;
+        return state.startTime;
       }
 
-      function computeFrame(timeSec) {
-        return Math.max(0, Math.round(cleanTimeNumber(timeSec) * state.fps));
+      function getLiveStepValue() {
+        const parsed = parseDecimalInput(stepValueInput.value, { allowZero: false, allowNegative: false });
+        if (parsed !== null) {
+          state.stepValue = Math.round(parsed * 10000) / 10000;
+        }
+        return state.stepValue;
       }
 
       function getStepSeconds() {
-        const val = Number(state.stepValue);
-        if (!Number.isFinite(val) || val <= 0) return 0;
-        return state.stepUnit === 'frames' ? val / state.fps : val;
+        const val = getLiveStepValue();
+        if (state.stepUnit === 'frame') {
+          return cleanTimeNumber(val / state.fps);
+        }
+        return cleanTimeNumber(val);
       }
 
       function formatStepDescription() {
-        const stepSec = getStepSeconds();
-        if (state.stepUnit === 'frames') {
-          return `${state.stepValue} 格 (${formatTime3(stepSec)} s)`;
+        const val = getLiveStepValue();
+        const sec = getStepSeconds();
+        if (state.stepUnit === 'frame') {
+          return `${formatCompactNumber(val)} 格 ≈ ${formatTime3(sec)} 秒`;
         }
-        return `${formatTime3(stepSec)} s`;
+        return `${formatTime3(sec)} 秒`;
       }
 
-      // 取得可靠影片總長（處理 MediaRecorder WebM duration === Infinity 狀況）
       function getEffectiveDuration() {
-        const raw = video.duration;
-        if (Number.isFinite(raw) && raw > 0) {
-          return cleanTimeNumber(raw);
+        if (!state.hasVideo) return null;
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          return cleanTimeNumber(video.duration);
         }
         if (Number.isFinite(state.knownDuration) && state.knownDuration > 0) {
           return cleanTimeNumber(state.knownDuration);
@@ -590,9 +1565,106 @@
         return null;
       }
 
-      // =========================================================================
-      // 3. localStorage 自動暫存與還原
-      // =========================================================================
+      // === Toast 提示 ===
+      function showToast(msg, type = 'info', durationMs = 2600) {
+        const el = document.createElement('div');
+        el.className = `toast-item toast-${type}`;
+        el.textContent = msg;
+        toastContainer.appendChild(el);
+        requestAnimationFrame(() => el.classList.add('show'));
+        setTimeout(() => {
+          el.classList.remove('show');
+          setTimeout(() => {
+            if (el.parentNode) el.remove();
+          }, 220);
+        }, durationMs);
+      }
+
+      // === 確認彈窗 ===
+      function openConfirmModal(title, message, okLabel, onConfirm) {
+        confirmTitle.textContent = title;
+        confirmMessage.textContent = message;
+        confirmOkBtn.textContent = okLabel || '確定';
+        state.confirmCallback = onConfirm;
+        confirmModal.classList.remove('hidden');
+      }
+
+      function closeConfirmModal() {
+        confirmModal.classList.add('hidden');
+        state.confirmCallback = null;
+      }
+
+      // === 影片結尾通知彈窗 ===
+      function showEndOfVideoModal(baseTime, duration, customMessage) {
+        const message =
+          customMessage ||
+          `目前時間：${formatTime3(baseTime)} 秒（影片總長：${formatTime3(duration)} 秒）\n` +
+          `剩餘長度不足一個完整指定間隔（${formatStepDescription()}），影片已停在最後一幀。\n` +
+          `您可以直接點擊下方按鈕複製數據，貼到 Excel 或 Google 試算表。`;
+        endModalBody.textContent = message;
+        state.endModalOpenedAt = Date.now();
+        endOfVideoModal.classList.remove('hidden');
+      }
+
+      function closeEndOfVideoModal() {
+        endOfVideoModal.classList.add('hidden');
+      }
+
+      // === 內建瀏覽器 (WebView) 偵測 ===
+      function detectInAppBrowser() {
+        const ua = navigator.userAgent || '';
+        const isInApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|WeChat|Twitter|Threads/i.test(ua);
+        if (isInApp) {
+          webviewBanner.classList.remove('hidden');
+        }
+      }
+
+      // === visualViewport 虛擬鍵盤自適應與視窗鎖定 ===
+      function setupVisualViewportSync() {
+        const updateViewport = () => {
+          const vv = window.visualViewport;
+          const height = vv ? Math.round(vv.height) : window.innerHeight;
+          document.documentElement.style.setProperty('--app-height', `${height}px`);
+
+          // 偵測平板虛擬鍵盤開啟（高度明顯小於視窗初始高度，或橫向高度低於 480px）
+          const screenDiff = window.innerHeight - height;
+          const isNarrowLandscapeKeyboard = screenDiff > 120 || (window.innerWidth > window.innerHeight && height < 480);
+          document.body.classList.toggle('keyboard-open', isNarrowLandscapeKeyboard);
+
+          if (vv && vv.offsetTop > 0) {
+            window.scrollTo(0, 0);
+          }
+          if (state.activeRowIdx >= 0) {
+            const tr = tableBody.querySelector(`tr[data-row-idx="${state.activeRowIdx}"]`);
+            if (tr) scrollRowIntoTableContainer(tr);
+          }
+        };
+
+        updateViewport();
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', updateViewport);
+          window.visualViewport.addEventListener('scroll', updateViewport);
+        }
+        window.addEventListener('resize', updateViewport);
+        window.addEventListener('orientationchange', () => setTimeout(updateViewport, 120));
+      }
+
+      function scrollRowIntoTableContainer(tr) {
+        if (!tr || !tableScrollWrap) return;
+        const thead = tableHead;
+        const stickyH = thead ? thead.offsetHeight : 0;
+        const rowTop = tr.offsetTop;
+        const rowBottom = rowTop + tr.offsetHeight;
+        const viewTop = tableScrollWrap.scrollTop + stickyH;
+        const viewBottom = tableScrollWrap.scrollTop + tableScrollWrap.clientHeight;
+        if (rowTop < viewTop) {
+          tableScrollWrap.scrollTop = Math.max(0, rowTop - stickyH - 4);
+        } else if (rowBottom > viewBottom) {
+          tableScrollWrap.scrollTop = Math.max(0, rowBottom - tableScrollWrap.clientHeight + 4);
+        }
+      }
+
+      // === 本地儲存 ===
       function saveState() {
         try {
           const payload = {
@@ -600,12 +1672,13 @@
             startTime: state.startTime,
             stepValue: state.stepValue,
             stepUnit: state.stepUnit,
-            customCols: state.customCols,
+            metaColumnMode: state.metaColumnMode,
+            columns: state.columns,
             rows: state.rows
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
         } catch (err) {
-          // 忽略無痕視窗或容量受限錯誤
+          // 忽略無痕模式或儲存配額限制
         }
       }
 
@@ -613,493 +1686,426 @@
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) return;
-          const parsed = JSON.parse(raw);
-          if (!parsed || typeof parsed !== 'object') return;
+          const data = JSON.parse(raw);
+          if (!data || typeof data !== 'object') return;
 
-          if (Number.isFinite(parsed.fps) && parsed.fps >= 1 && parsed.fps <= 2000) {
-            state.fps = parsed.fps;
+          if (Number.isFinite(data.fps) && data.fps > 0 && data.fps <= 1000) {
+            state.fps = Math.round(data.fps * 100) / 100;
           }
-          if (Number.isFinite(parsed.startTime) && parsed.startTime >= 0) {
-            state.startTime = cleanTimeNumber(parsed.startTime);
+          if (Number.isFinite(data.startTime) && data.startTime >= 0) {
+            state.startTime = cleanTimeNumber(data.startTime);
           }
-          if (Number.isFinite(parsed.stepValue) && parsed.stepValue > 0) {
-            state.stepValue = parsed.stepValue;
+          if (Number.isFinite(data.stepValue) && data.stepValue > 0) {
+            state.stepValue = Math.round(data.stepValue * 10000) / 10000;
           }
-          if (parsed.stepUnit === 'seconds' || parsed.stepUnit === 'frames') {
-            state.stepUnit = parsed.stepUnit;
+          if (data.stepUnit === 'sec' || data.stepUnit === 'frame') {
+            state.stepUnit = data.stepUnit;
           }
-          if (Array.isArray(parsed.customCols) && parsed.customCols.length > 0) {
-            state.customCols = parsed.customCols.map((c, idx) =>
-              typeof c === 'string' && c.trim() !== '' ? c : `數據 ${idx + 1}`
-            );
+          if (data.metaColumnMode === 'time' || data.metaColumnMode === 'frame' || data.metaColumnMode === 'both') {
+            state.metaColumnMode = data.metaColumnMode;
           }
-          if (Array.isArray(parsed.rows)) {
-            const colLen = state.customCols.length;
-            state.rows = parsed.rows
-              .filter((r) => r && typeof r === 'object')
-              .map((r) => {
-                const t = cleanTimeNumber(Number(r.time) || 0);
-                const f = Number.isFinite(Number(r.frame))
-                  ? Math.max(0, Math.round(Number(r.frame)))
-                  : computeFrame(t);
-                const srcVals = Array.isArray(r.values) ? r.values : [];
-                const values = Array.from({ length: colLen }, (_, i) =>
-                  srcVals[i] !== undefined && srcVals[i] !== null ? String(srcVals[i]) : ''
-                );
-                return { frame: f, time: t, values };
-              });
+          if (Array.isArray(data.columns) && data.columns.length > 0) {
+            state.columns = data.columns.map((col, idx) => ({
+              id: col && typeof col.id === 'string' ? col.id : uid('col'),
+              name: col && typeof col.name === 'string' && col.name.trim() !== '' ? col.name : `數據 ${idx + 1}`
+            }));
+          }
+          if (Array.isArray(data.rows)) {
+            state.rows = data.rows.map((r) => {
+              const timeVal = Number.isFinite(r?.time) ? cleanTimeNumber(r.time) : 0;
+              const frameVal = Number.isFinite(r?.frame) ? Math.max(0, Math.round(r.frame)) : calcFrameFromTime(timeVal);
+              const vals = Array.isArray(r?.values) ? r.values.map((v) => String(v ?? '')) : [];
+              while (vals.length < state.columns.length) vals.push('');
+              return {
+                id: r && typeof r.id === 'string' ? r.id : uid('row'),
+                frame: frameVal,
+                time: timeVal,
+                values: vals.slice(0, state.columns.length)
+              };
+            });
           }
         } catch (err) {
-          // 忽略損壞的本地暫存資料
+          // 忽略損壞的舊資料
         }
       }
 
-      // =========================================================================
-      // 4. 通知提示 (Toast) 與內建瀏覽器偵測
-      // =========================================================================
-      function showToast(message, type = 'info') {
-        const el = document.createElement('div');
-        const palette = {
-          success: 'bg-emerald-600/95 border-emerald-400 text-white',
-          warning: 'bg-amber-500/95 border-amber-300 text-slate-950 font-bold',
-          error: 'bg-rose-600/95 border-rose-400 text-white',
-          info: 'bg-slate-800/95 border-sky-400/70 text-slate-100'
-        };
-        el.className = `animate-pop-top px-3 py-2 rounded-xl border text-xs shadow-lg leading-snug ${palette[type] || palette.info}`;
-        el.textContent = message;
-        toastContainer.appendChild(el);
-
-        setTimeout(() => {
-          el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
-          el.style.opacity = '0';
-          el.style.transform = 'translateY(-6px)';
-          setTimeout(() => el.remove(), 220);
-        }, 2800);
-      }
-
-      function detectInAppWebView() {
-        const ua = navigator.userAgent || '';
-        const isInApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger|WeChat|Twitter|Threads|GSA\//i.test(ua);
-        if (isInApp) {
-          document.getElementById('webviewBanner').classList.remove('hidden');
+      // === 控制面板 UI 同步 ===
+      function syncControlPanelUI({ syncInputs = true } = {}) {
+        fpsButtons.forEach((btn) => {
+          const btnFps = Number(btn.dataset.fps);
+          btn.classList.toggle('active', Math.abs(btnFps - state.fps) < 0.001);
+        });
+        if (syncInputs) {
+          fpsInput.value = formatCompactNumber(state.fps);
+          startTimeInput.value = formatCompactNumber(state.startTime);
+          stepValueInput.value = formatCompactNumber(state.stepValue);
         }
-      }
 
-      // =========================================================================
-      // 5. 控制面板 UI 同步
-      // =========================================================================
-      function syncControlPanelUI() {
-        // 同步 FPS 快捷按鈕與輸入框
-        fpsInput.value = String(state.fps);
-        document.querySelectorAll('.fps-btn').forEach((btn) => {
-          const val = Number(btn.dataset.fps);
-          if (val === state.fps) {
-            btn.className = 'fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-bold bg-sky-600 border border-sky-400 text-white';
-          } else {
-            btn.className = 'fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400';
-          }
-        });
+        unitSecBtn.classList.toggle('active', state.stepUnit === 'sec');
+        unitFrameBtn.classList.toggle('active', state.stepUnit === 'frame');
 
-        // 同步取樣起點與間隔輸入框
-        startTimeInput.value = String(state.startTime);
-        stepValueInput.value = String(state.stepValue);
-
-        // 同步間隔單位切換鈕
-        document.querySelectorAll('.step-unit-btn').forEach((btn) => {
-          const active = btn.dataset.unit === state.stepUnit;
-          btn.className = active
-            ? 'step-unit-btn touch-btn py-1 rounded-md text-xs font-bold bg-sky-600 text-white'
-            : 'step-unit-btn touch-btn py-1 rounded-md text-xs font-semibold text-slate-300 hover:text-white';
-        });
-
-        updateStepHint();
-      }
-
-      function updateStepHint() {
         const stepSec = getStepSeconds();
-        if (stepSec <= 0) {
-          stepEquivalentHint.textContent = '請輸入 > 0 的數值';
-          stepEquivalentHint.className = 'text-xs font-mono-num text-rose-400 font-semibold';
+        if (state.stepUnit === 'frame') {
+          stepComputedHint.textContent = `= ${formatTime3(stepSec)} 秒`;
+        } else {
+          const approxFrames = Math.round(stepSec * state.fps * 100) / 100;
+          stepComputedHint.textContent = `= ${formatTime3(stepSec)} 秒 (約 ${formatCompactNumber(approxFrames)} 格)`;
+        }
+
+        metaColumnModeSelect.value = state.metaColumnMode;
+        updateModeUI();
+      }
+
+      function updateModeUI() {
+        if (state.editMode) {
+          toggleEditModeBtn.className = 'touch-btn is-editing';
+          toggleEditModeBtn.textContent = '✏️ 修改模式';
+          editModeBanner.classList.remove('hidden');
+        } else {
+          toggleEditModeBtn.className = 'touch-btn is-locked';
+          toggleEditModeBtn.textContent = '🔒 鎖定模式';
+          editModeBanner.classList.add('hidden');
+        }
+      }
+
+      function updateCounters() {
+        rowCountBadge.textContent = `${state.rows.length} 列`;
+        colCountDisplay.textContent = `${state.columns.length} 欄`;
+        decRowBtn.disabled = state.rows.length === 0;
+        decColBtn.disabled = state.columns.length <= 1;
+        tableEmptyHint.classList.toggle('hidden', state.rows.length > 0);
+      }
+
+      function updateTimeReadout(overrideTime) {
+        const t = overrideTime !== undefined ? cleanTimeNumber(overrideTime) : cleanTimeNumber(video.currentTime || 0);
+        const f = calcFrameFromTime(t);
+        currentTimeReadout.textContent = `${formatTime3(t)} s`;
+        currentFrameReadout.textContent = `#${f}`;
+
+        const dur = getEffectiveDuration();
+        if (dur !== null) {
+          durationReadout.textContent = `/ ${formatTime3(dur)} s`;
+          if (!state.isScrubbing) {
+            videoScrubber.max = String(dur);
+            videoScrubber.value = String(Math.min(t, dur));
+          }
+        } else {
+          durationReadout.textContent = '';
+          if (!state.isScrubbing && t > Number(videoScrubber.max)) {
+            videoScrubber.max = String(Math.ceil(t + 5));
+          }
+          if (!state.isScrubbing) {
+            videoScrubber.value = String(t);
+          }
+        }
+      }
+
+      // === 影片縮放與拖曳平移 ===
+      function applyVideoTransform() {
+        const vpW = videoViewport.clientWidth || 300;
+        const vpH = videoViewport.clientHeight || 200;
+        const maxPanX = Math.max(0, (vpW * (state.zoom - 1)) / 2);
+        const maxPanY = Math.max(0, (vpH * (state.zoom - 1)) / 2);
+        state.panX = Math.max(-maxPanX, Math.min(maxPanX, state.panX));
+        state.panY = Math.max(-maxPanY, Math.min(maxPanY, state.panY));
+
+        videoTransformLayer.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+        videoViewport.classList.toggle('is-zoomed', state.zoom > 1.01);
+
+        if (state.zoom > 1.01) {
+          videoZoomBadge.textContent = `${state.zoom.toFixed(1)}x（可拖曳平移）`;
+          videoZoomBadge.classList.remove('hidden');
+        } else {
+          videoZoomBadge.classList.add('hidden');
+        }
+
+        zoomBtns.forEach((btn) => {
+          btn.classList.toggle('active', Math.abs(Number(btn.dataset.zoom) - state.zoom) < 0.05);
+        });
+      }
+
+      function setupVideoPan() {
+        let isDragging = false;
+        let startX = 0;
+        let startY = 0;
+        let originPanX = 0;
+        let originPanY = 0;
+
+        videoViewport.addEventListener('pointerdown', (e) => {
+          if (state.zoom <= 1.01 || !state.hasVideo) return;
+          isDragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          originPanX = state.panX;
+          originPanY = state.panY;
+          videoViewport.classList.add('is-dragging');
+          try {
+            videoViewport.setPointerCapture(e.pointerId);
+          } catch (_) {}
+        });
+
+        videoViewport.addEventListener('pointermove', (e) => {
+          if (!isDragging) return;
+          state.panX = originPanX + (e.clientX - startX);
+          state.panY = originPanY + (e.clientY - startY);
+          applyVideoTransform();
+        });
+
+        const endDrag = () => {
+          if (!isDragging) return;
+          isDragging = false;
+          videoViewport.classList.remove('is-dragging');
+        };
+        videoViewport.addEventListener('pointerup', endDrag);
+        videoViewport.addEventListener('pointercancel', endDrag);
+      }
+
+      // === 影片精準定位、解碼喚醒與結尾邊界雙重偵測 ===
+      function clearBoundaryTimer() {
+        if (state.boundaryFallbackTimer) {
+          clearTimeout(state.boundaryFallbackTimer);
+          state.boundaryFallbackTimer = null;
+        }
+      }
+
+      function evaluateBoundaryCheck(chk, actualTime) {
+        if (!chk) return;
+        clearBoundaryTimer();
+        state.pendingBoundaryCheck = null;
+
+        const actual = cleanTimeNumber(actualTime);
+        const didNotMove = actual <= chk.baseTime + 0.0015;
+        const shortBy = chk.nextTime - actual;
+        const fellShort = shortBy > Math.max(0.03, chk.stepSec * 0.25) && chk.stepSec >= 0.03;
+
+        if (didNotMove || fellShort) {
+          if (actual > 0.1 && video.readyState >= 2) {
+            state.knownDuration = actual;
+            updateTimeReadout(actual);
+          }
+          let removedBlankRow = false;
+          if (chk.targetRowIdx !== null && state.rows[chk.targetRowIdx]) {
+            const targetRow = state.rows[chk.targetRowIdx];
+            if (targetRow.values.every((v) => String(v ?? '').trim() === '')) {
+              state.rows.splice(chk.targetRowIdx, 1);
+              state.activeRowIdx = Math.max(-1, state.rows.length - 1);
+              renderTable();
+              saveState();
+              removedBlankRow = true;
+            }
+          }
+          const extraHint = removedBlankRow ? '已自動移除超出的空白列，' : '';
+          showEndOfVideoModal(
+            chk.baseTime,
+            actual,
+            `影片實際結尾位於 ${formatTime3(actual)} 秒，無法完整前進指定間隔（${formatStepDescription()}）。\n${extraHint}您可以直接複製已記錄數據。`
+          );
+        }
+      }
+
+      function applyCurrentTimeToVideoElement(targetSec) {
+        try {
+          if (video.readyState >= 1) {
+            video.currentTime = targetSec;
+          }
+        } catch (err) {
+          // 忽略瀏覽器尚未就緒時的暫時例外
+        }
+      }
+
+      function scheduleBoundaryFallback(seq, chk) {
+        clearBoundaryTimer();
+        if (!chk) return;
+        state.boundaryFallbackTimer = setTimeout(() => {
+          if (state.seekSeq !== seq) return;
+          if (state.pendingBoundaryCheck === chk) {
+            evaluateBoundaryCheck(chk, video.currentTime || 0);
+          }
+        }, 500);
+      }
+
+      function seekVideoExact(targetTime, options = {}) {
+        const { primeIfNeeded = false, boundaryCheck = null } = options;
+        const seq = ++state.seekSeq;
+        clearBoundaryTimer();
+        state.pendingBoundaryCheck = boundaryCheck || null;
+
+        if (!state.hasVideo) {
+          updateTimeReadout(targetTime);
           return;
         }
-        stepEquivalentHint.className = 'text-xs font-mono-num text-sky-400 font-semibold';
-        if (state.stepUnit === 'frames') {
-          stepEquivalentHint.textContent = `= ${formatTime3(stepSec)} 秒`;
-        } else {
-          const equivFrames = Math.round(stepSec * state.fps * 10) / 10;
-          stepEquivalentHint.textContent = `= ${formatTime3(stepSec)} 秒 (約 ${equivFrames} 格)`;
-        }
-      }
-
-      // 在按下開始或前進按鈕當下，即時從 DOM 讀取最新值（防止尚未觸發 blur）
-      function syncNumericInputsFromDOM() {
-        const fpsVal = parseFloat(normalizeDecimalInput(fpsInput.value));
-        if (Number.isFinite(fpsVal) && fpsVal >= 1 && fpsVal <= 2000) {
-          state.fps = fpsVal;
-        }
-
-        const startRaw = normalizeDecimalInput(startTimeInput.value);
-        if (startRaw !== '') {
-          const startVal = parseFloat(startRaw);
-          if (Number.isFinite(startVal) && startVal >= 0) {
-            state.startTime = cleanTimeNumber(startVal);
-          }
-        }
-
-        const stepRaw = normalizeDecimalInput(stepValueInput.value);
-        if (stepRaw !== '') {
-          const stepVal = parseFloat(stepRaw);
-          if (Number.isFinite(stepVal) && stepVal > 0) {
-            state.stepValue = stepVal;
-          }
-        }
-        updateStepHint();
-        saveState();
-      }
-
-      function updateTimeReadout(timeSec) {
-        const t = cleanTimeNumber(timeSec);
-        currentTimeReadout.textContent = formatTime3(t);
-        currentFrameReadout.textContent = `#${computeFrame(t)}`;
-        const dur = getEffectiveDuration();
-        if (dur !== null && dur > 0) {
-          timelineSlider.max = String(dur);
-          if (!state.isDraggingSlider) {
-            timelineSlider.value = String(Math.min(t, dur));
-          }
-        }
-      }
-
-      function updatePlayPauseUI() {
-        const paused = video.paused || video.ended;
-        playPauseIcon.textContent = paused ? '▶' : '⏸';
-        playPauseText.textContent = paused ? '播放' : '暫停';
-      }
-
-      // =========================================================================
-      // 6. 影片定位、平板解碼喚醒與真實總長解析
-      // =========================================================================
-      function applyCurrentTimeToVideoElement(targetSec) {
-        const dur = getEffectiveDuration();
-        let clamped = Math.max(0, Number(targetSec) || 0);
-        if (dur !== null && clamped > dur) {
-          clamped = dur;
-        }
-        try {
-          video.currentTime = clamped;
-        } catch (err) {
-          // 尚未 ready 時忽略例外
-        }
-      }
-
-      // 針對 iPad Safari / Chrome 未播放過的影片需靜音喚醒解碼器，確保 currentTime 變化會立即刷新畫面
-      function seekVideoExact(targetSec, options = {}) {
-        const { primeIfNeeded = false, boundaryCheck = null } = options;
-        if (!state.hasVideo) return;
 
         const dur = getEffectiveDuration();
-        let clamped = Math.max(0, cleanTimeNumber(targetSec));
-        if (dur !== null && clamped > dur) {
-          clamped = dur;
-        }
-
-        const myToken = ++state.seekToken;
-        state.pendingBoundaryCheck = boundaryCheck ? { ...boundaryCheck, token: myToken } : null;
+        let target = Math.max(0, cleanTimeNumber(targetTime));
+        if (dur !== null && target > dur) target = dur;
 
         if (!video.paused) {
           video.pause();
         }
 
-        const doSeek = () => {
-          if (myToken !== state.seekToken) return;
-          applyCurrentTimeToVideoElement(clamped);
-          updateTimeReadout(clamped);
+        const executeSeek = () => {
+          if (state.seekSeq !== seq) return;
+          const alreadyThere = Math.abs((video.currentTime || 0) - target) <= 0.0008 && video.readyState >= 2;
+          if (alreadyThere) {
+            updateTimeReadout(target);
+            if (state.pendingBoundaryCheck) {
+              evaluateBoundaryCheck(state.pendingBoundaryCheck, video.currentTime || target);
+            }
+            return;
+          }
+          applyCurrentTimeToVideoElement(target);
+          updateTimeReadout(target);
+          if (boundaryCheck) {
+            scheduleBoundaryFallback(seq, boundaryCheck);
+          }
         };
 
-        if (primeIfNeeded && !state.videoPrimed && video.readyState >= 1) {
+        // 針對 iPad / 平板 Safari 未播放過影片時修改 currentTime 畫面不會重繪的特性進行解碼喚醒
+        if (primeIfNeeded && !state.videoPrimed) {
+          state.videoPrimed = true;
+          video.muted = true;
           try {
-            video.muted = true;
             const playPromise = video.play();
             if (playPromise && typeof playPromise.then === 'function') {
               playPromise
                 .then(() => {
-                  state.videoPrimed = true;
-                  if (myToken === state.seekToken) {
-                    video.pause();
-                    doSeek();
-                  }
+                  video.pause();
+                  executeSeek();
                 })
                 .catch(() => {
-                  doSeek();
+                  executeSeek();
                 });
               return;
             }
-          } catch (err) {
-            // 若解碼喚醒失敗，直接執行定位
+            video.pause();
+          } catch (_) {
+            // 降級直接定位
           }
         }
 
-        doSeek();
+        executeSeek();
       }
 
-      // 載入影片後解析真實總長（專門解決 WebM MediaRecorder duration === Infinity 問題）
-      function resolveVideoDurationAndSeek(targetStartSec) {
-        if (!state.hasVideo) return;
-        state.isResolvingDuration = true;
-        const myToken = ++state.seekToken;
+      function resolveVideoDurationAndSeek(targetTime, loadToken) {
+        if (!state.hasVideo || state.loadToken !== loadToken) return;
 
-        const finishResolve = () => {
-          if (myToken !== state.seekToken) return;
-          state.isResolvingDuration = false;
-          const dur = getEffectiveDuration();
-          if (dur !== null && dur > 0) {
-            timelineSlider.max = String(dur);
+        const finishWithDuration = (dur) => {
+          if (state.loadToken !== loadToken) return;
+          if (Number.isFinite(dur) && dur > 0) {
+            state.knownDuration = cleanTimeNumber(dur);
           }
-          const clampedStart = dur !== null ? Math.min(Math.max(0, targetStartSec), dur) : Math.max(0, targetStartSec);
-          applyCurrentTimeToVideoElement(clampedStart);
-          updateTimeReadout(clampedStart);
+          const finalDur = getEffectiveDuration();
+          const safeTarget = finalDur !== null ? Math.min(cleanTimeNumber(targetTime), finalDur) : cleanTimeNumber(targetTime);
+          seekVideoExact(safeTarget, { primeIfNeeded: true });
+          updateTimeReadout(safeTarget);
         };
 
         if (Number.isFinite(video.duration) && video.duration > 0) {
-          finishResolve();
+          finishWithDuration(video.duration);
           return;
         }
 
-        // WebM duration === Infinity 探測
-        let resolved = false;
-        const timer = setTimeout(() => {
-          if (resolved) return;
-          resolved = true;
-          video.removeEventListener('durationchange', onDurChange);
-          finishResolve();
-        }, 450);
+        // 部分瀏覽器錄製的 WebM 會回傳 Infinity，先以已知總長運作，並嘗試探測真實結尾
+        if (state.knownDuration !== null && state.knownDuration > 0) {
+          finishWithDuration(state.knownDuration);
+          return;
+        }
 
-        const onDurChange = () => {
+        let settled = false;
+        const cleanupProbe = () => {
+          video.removeEventListener('timeupdate', onProbe);
+          video.removeEventListener('seeked', onProbe);
+          clearTimeout(probeTimer);
+        };
+
+        const onProbe = () => {
+          if (settled || state.loadToken !== loadToken) {
+            cleanupProbe();
+            return;
+          }
           if (Number.isFinite(video.duration) && video.duration > 0) {
-            if (resolved) return;
-            resolved = true;
-            clearTimeout(timer);
-            video.removeEventListener('durationchange', onDurChange);
-            state.knownDuration = cleanTimeNumber(video.duration);
-            finishResolve();
+            settled = true;
+            cleanupProbe();
+            finishWithDuration(video.duration);
+          } else if (video.currentTime > 0.1 && video.currentTime < 1e6) {
+            settled = true;
+            cleanupProbe();
+            finishWithDuration(video.currentTime);
           }
         };
 
-        video.addEventListener('durationchange', onDurChange);
+        const probeTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanupProbe();
+          finishWithDuration(state.knownDuration);
+        }, 1200);
+
+        video.addEventListener('timeupdate', onProbe);
+        video.addEventListener('seeked', onProbe);
         try {
-          video.currentTime = 1e101;
-        } catch (err) {
-          clearTimeout(timer);
-          video.removeEventListener('durationchange', onDurChange);
-          finishResolve();
+          video.currentTime = 1e7;
+        } catch (_) {
+          settled = true;
+          cleanupProbe();
+          finishWithDuration(state.knownDuration);
         }
       }
 
-      function loadVideoFromBlobOrFile(blobOrFile, displayName, knownDur = null) {
-        if (state.currentObjectUrl) {
-          try {
-            URL.revokeObjectURL(state.currentObjectUrl);
-          } catch (err) {
-            // 忽略釋放失敗
-          }
-        }
+      function loadVideoFromBlobOrFile(blobOrFile, displayName, options = {}) {
+        const { knownDuration = null, isTestVideo = false } = options;
+        const prevUrl = state.currentObjectUrl;
         const url = URL.createObjectURL(blobOrFile);
+        const token = ++state.loadToken;
+
+        stopPlayLoop();
+        clearBoundaryTimer();
+        state.pendingBoundaryCheck = null;
         state.currentObjectUrl = url;
         state.hasVideo = true;
+        state.knownDuration = Number.isFinite(knownDuration) && knownDuration > 0 ? cleanTimeNumber(knownDuration) : null;
+        state.isTestVideo = isTestVideo;
         state.videoPrimed = false;
-        state.knownDuration = knownDur;
-        state.pendingBoundaryCheck = null;
-        resetVideoZoom();
+        state.zoom = 1;
+        state.panX = 0;
+        state.panY = 0;
+        applyVideoTransform();
 
-        emptyVideoPlaceholder.classList.add('hidden');
-        videoFileName.textContent = displayName;
-        videoFileName.title = displayName;
+        videoEmptyState.classList.add('hidden');
+        videoNameBadge.textContent = displayName;
+        videoNameBadge.title = displayName;
 
         const onLoaded = () => {
           video.removeEventListener('loadedmetadata', onLoaded);
-          resolveVideoDurationAndSeek(state.startTime);
+          if (state.currentObjectUrl !== url || state.loadToken !== token) return;
+          const startT = getLiveStartTime();
+          resolveVideoDurationAndSeek(startT, token);
           const dur = getEffectiveDuration();
           const durText = dur !== null ? `（總長 ${formatTime3(dur)} 秒）` : '';
           showToast(`已載入影片：${displayName} ${durText}`, 'success');
         };
+
+        const onError = () => {
+          video.removeEventListener('error', onError);
+          if (state.currentObjectUrl !== url || state.loadToken !== token) return;
+          showToast('影片格式無法在目前瀏覽器解碼，請改用 MP4（H.264）或 MOV 影片。', 'error', 4200);
+        };
+
         video.addEventListener('loadedmetadata', onLoaded);
+        video.addEventListener('error', onError);
         video.src = url;
         video.load();
-      }
 
-      // =========================================================================
-      // 7. 影片畫面縮放與拖曳平移（方便檢視細小儀器讀數）
-      // =========================================================================
-      function clampVideoPan() {
-        const rect = videoViewport.getBoundingClientRect();
-        const maxPanX = Math.max(0, (rect.width * (state.zoomLevel - 1)) / 2);
-        const maxPanY = Math.max(0, (rect.height * (state.zoomLevel - 1)) / 2);
-        state.panX = Math.max(-maxPanX, Math.min(maxPanX, state.panX));
-        state.panY = Math.max(-maxPanY, Math.min(maxPanY, state.panY));
-      }
-
-      function updateVideoTransform() {
-        clampVideoPan();
-        video.style.transform = `translate3d(${state.panX}px, ${state.panY}px, 0) scale(${state.zoomLevel})`;
-        videoZoomBtn.textContent = `🔍 ${state.zoomLevel.toFixed(1)}x`;
-        videoViewport.style.cursor = state.zoomLevel > 1 ? 'grab' : 'default';
-      }
-
-      function resetVideoZoom() {
-        state.zoomLevel = 1;
-        state.panX = 0;
-        state.panY = 0;
-        updateVideoTransform();
-      }
-
-      function cycleVideoZoom() {
-        const idx = ZOOM_LEVELS.indexOf(state.zoomLevel);
-        const nextIdx = (idx + 1) % ZOOM_LEVELS.length;
-        state.zoomLevel = ZOOM_LEVELS[nextIdx];
-        if (state.zoomLevel === 1) {
-          state.panX = 0;
-          state.panY = 0;
-        }
-        updateVideoTransform();
-        if (state.zoomLevel > 1) {
-          showToast(`已放大至 ${state.zoomLevel.toFixed(1)}x，可拖曳移動畫面對準讀數`, 'info');
+        if (prevUrl) {
+          setTimeout(() => {
+            try {
+              URL.revokeObjectURL(prevUrl);
+            } catch (_) {}
+          }, 500);
         }
       }
 
-      function setupVideoZoomAndPan() {
-        let dragging = false;
-        let startX = 0;
-        let startY = 0;
-        let originX = 0;
-        let originY = 0;
-
-        const startDrag = (clientX, clientY) => {
-          if (state.zoomLevel <= 1) return;
-          dragging = true;
-          startX = clientX;
-          startY = clientY;
-          originX = state.panX;
-          originY = state.panY;
-          video.classList.add('is-dragging');
-          videoViewport.style.cursor = 'grabbing';
-        };
-
-        const moveDrag = (clientX, clientY) => {
-          if (!dragging) return;
-          state.panX = originX + (clientX - startX);
-          state.panY = originY + (clientY - startY);
-          updateVideoTransform();
-        };
-
-        const endDrag = () => {
-          if (!dragging) return;
-          dragging = false;
-          video.classList.remove('is-dragging');
-          videoViewport.style.cursor = state.zoomLevel > 1 ? 'grab' : 'default';
-        };
-
-        // 滑鼠拖曳
-        videoViewport.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY));
-        window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
-        window.addEventListener('mouseup', endDrag);
-
-        // 平板觸控拖曳
-        videoViewport.addEventListener(
-          'touchstart',
-          (e) => {
-            if (state.zoomLevel > 1 && e.touches.length === 1) {
-              startDrag(e.touches[0].clientX, e.touches[0].clientY);
-            }
-          },
-          { passive: true }
-        );
-        videoViewport.addEventListener(
-          'touchmove',
-          (e) => {
-            if (dragging && e.touches.length === 1) {
-              e.preventDefault();
-              moveDrag(e.touches[0].clientX, e.touches[0].clientY);
-            }
-          },
-          { passive: false }
-        );
-        videoViewport.addEventListener('touchend', endDrag, { passive: true });
-        videoViewport.addEventListener('touchcancel', endDrag, { passive: true });
-      }
-
-      // =========================================================================
-      // 8. 虛擬鍵盤視窗自適應與防畫面跳動
-      // =========================================================================
-      function setupVisualViewportSync() {
-        const baselineByOrientation = {};
-
-        const getOrientationKey = () => (window.innerWidth >= window.innerHeight ? 'L' : 'P');
-
-        const syncViewport = () => {
-          const vv = window.visualViewport;
-          const curHeight = vv ? vv.height : window.innerHeight;
-          const key = getOrientationKey();
-
-          if (!baselineByOrientation[key] || curHeight > baselineByOrientation[key]) {
-            baselineByOrientation[key] = curHeight;
-          }
-
-          document.documentElement.style.setProperty('--app-height', `${Math.round(curHeight)}px`);
-          const isKeyboardOpen = baselineByOrientation[key] - curHeight > 120;
-          document.body.classList.toggle('kb-open', isKeyboardOpen);
-
-          // 鎖定外層根視窗，防止 iPad 彈出虛擬鍵盤時把上方影片推出畫面
-          if (window.scrollY !== 0 || window.scrollX !== 0) {
-            window.scrollTo(0, 0);
-          }
-          if (state.zoomLevel > 1) {
-            updateVideoTransform();
-          }
-        };
-
-        if (window.visualViewport) {
-          window.visualViewport.addEventListener('resize', syncViewport);
-          window.visualViewport.addEventListener('scroll', syncViewport);
-        }
-        window.addEventListener('resize', syncViewport);
-        window.addEventListener('orientationchange', () => {
-          setTimeout(syncViewport, 150);
-        });
-        syncViewport();
-      }
-
-      // 聚焦表格儲存格但不讓外層視窗捲動（僅捲動下方表格內部容器）
-      function focusCellWithoutPageJump(inputEl, rowEl) {
-        if (!inputEl) return;
-        try {
-          inputEl.focus({ preventScroll: true });
-        } catch (err) {
-          inputEl.focus();
-        }
-
-        // 僅調整下方 #tableScrollWrapper 讓該列位於可視區域內
-        if (rowEl && tableScrollWrapper) {
-          const rowTop = rowEl.offsetTop;
-          const rowBottom = rowTop + rowEl.offsetHeight;
-          const theadHeight = tableHead ? tableHead.offsetHeight : 36;
-          const viewTop = tableScrollWrapper.scrollTop + theadHeight;
-          const viewBottom = tableScrollWrapper.scrollTop + tableScrollWrapper.clientHeight;
-
-          if (rowTop < viewTop) {
-            tableScrollWrapper.scrollTop = Math.max(0, rowTop - theadHeight);
-          } else if (rowBottom > viewBottom) {
-            tableScrollWrapper.scrollTop = Math.max(0, rowBottom - tableScrollWrapper.clientHeight + 4);
-          }
-        }
-
-        if (window.scrollY !== 0 || window.scrollX !== 0) {
-          window.scrollTo(0, 0);
-        }
-      }
-
-      // =========================================================================
-      // 9. 離線產生 12 秒高對比「測試計時影片」
-      // =========================================================================
+      // === 內建 12 秒測試計時影片產生器 ===
       function pickSupportedRecorderMimeType() {
         if (typeof MediaRecorder === 'undefined') return '';
         const candidates = [
@@ -1111,204 +2117,411 @@
         ];
         for (const mime of candidates) {
           try {
-            if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mime)) {
+            if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(mime)) {
               return mime;
             }
-          } catch (err) {
-            // 忽略不支援查詢
-          }
+          } catch (_) {}
         }
         return '';
       }
 
-      function generateSampleVideo() {
-        if (state.isGeneratingSample) return;
-        if (typeof MediaRecorder === 'undefined') {
-          showToast('目前瀏覽器不支援即時產生測試影片，請直接點擊「匯入影片」使用本機檔案', 'error');
+      function generateTestVideo() {
+        if (state.isGeneratingTest) return;
+
+        const testCanvas = document.createElement('canvas');
+        testCanvas.width = 640;
+        testCanvas.height = 360;
+        const ctx = testCanvas.getContext('2d');
+
+        if (!ctx || typeof testCanvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+          showToast('目前瀏覽器不支援即時產生測試影片，請直接點擊「匯入影片」。', 'error', 4000);
           return;
         }
 
-        const canvas = document.createElement('canvas');
-        canvas.width = 854;
-        canvas.height = 480;
-        const ctx = canvas.getContext('2d');
-        if (!ctx || typeof canvas.captureStream !== 'function') {
-          showToast('目前瀏覽器不支援 Canvas 錄製，請直接匯入本機影片測試', 'error');
-          return;
-        }
-
-        const totalDuration = 12.0;
-        const sampleFps = 30;
         const mimeType = pickSupportedRecorderMimeType();
-        const stream = canvas.captureStream(sampleFps);
-
-        let recorder;
-        try {
-          recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-        } catch (err) {
-          showToast('測試影片編碼器初始化失敗，請改用匯入本機影片', 'error');
-          return;
-        }
-
+        let stream = null;
+        let recorder = null;
         const chunks = [];
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) chunks.push(e.data);
+        const targetSec = 12.0;
+        const recordLimitSec = 12.15;
+
+        const setBtnState = (busy, label) => {
+          state.isGeneratingTest = busy;
+          testVideoBtn.disabled = busy;
+          emptyTestBtn.disabled = busy;
+          testVideoBtn.textContent = label;
+          emptyTestBtn.textContent = label;
         };
 
-        state.isGeneratingSample = true;
-        generateSampleBtn.disabled = true;
-        generateSampleText.textContent = '⏳ 產生中 0/12s';
+        const drawFrame = (elapsedSec) => {
+          const t = Math.min(targetSec, Math.max(0, elapsedSec));
+          const frame = Math.round(t * 30);
+          const temp = 20.0 + t * 1.5;
 
-        const drawFrame = (t) => {
-          const clampedT = Math.min(totalDuration, Math.max(0, t));
-          const tempValue = (20.0 + clampedT * 2.4).toFixed(1);
-          const frameNum = Math.round(clampedT * sampleFps);
+          ctx.fillStyle = '#06131f';
+          ctx.fillRect(0, 0, 640, 360);
 
-          // 高對比暗色背景
-          ctx.fillStyle = '#070d1a';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-          // 微弱格線增加儀表感
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+          // 格線背景
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
           ctx.lineWidth = 1;
-          for (let x = 0; x <= canvas.width; x += 64) {
+          for (let x = 0; x <= 640; x += 40) {
             ctx.beginPath();
             ctx.moveTo(x, 0);
-            ctx.lineTo(x, canvas.height);
+            ctx.lineTo(x, 360);
             ctx.stroke();
           }
-          for (let y = 0; y <= canvas.height; y += 64) {
+          for (let y = 0; y <= 360; y += 40) {
             ctx.beginPath();
             ctx.moveTo(0, y);
-            ctx.lineTo(canvas.width, y);
+            ctx.lineTo(640, y);
             ctx.stroke();
           }
 
-          // 頂部資訊列
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = 'bold 26px "JetBrains Mono", monospace';
+          // 頂部標籤
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.fillRect(0, 0, 640, 44);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = 'bold 18px ui-monospace, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText(`TIME: ${clampedT.toFixed(3)} s   |   FRAME: #${frameNum}`, canvas.width / 2, 74);
+          ctx.textBaseline = 'middle';
+          ctx.fillText('TEST VIDEO  •  12.000 s  •  30 FPS', 320, 22);
 
-          // 中央超高對比模擬儀器讀數
-          ctx.fillStyle = '#10b981';
-          ctx.font = 'bold 124px "JetBrains Mono", monospace';
-          ctx.fillText(`${tempValue} °C`, canvas.width / 2, 260);
+          // 中央超高對比溫度讀數
+          ctx.fillStyle = '#34d399';
+          ctx.font = 'bold 92px ui-monospace, monospace';
+          ctx.fillText(`${temp.toFixed(1)} °C`, 320, 166);
 
-          ctx.fillStyle = '#38bdf8';
-          ctx.font = '600 22px "Noto Sans TC", sans-serif';
-          ctx.fillText('測試計時影片（總長 12.000 秒 / 30 FPS）', canvas.width / 2, 330);
+          // 時間與影格資訊
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 26px ui-monospace, monospace';
+          ctx.fillText(`TIME: ${t.toFixed(3)} s   FRAME: #${frame}`, 320, 255);
 
-          // 底部時間進度條
-          const barX = 77;
-          const barY = 395;
-          const barW = 700;
-          const barH = 22;
+          // 進度條與刻度
+          const barX = 48;
+          const barW = 544;
+          const barY = 306;
           ctx.fillStyle = '#1e293b';
-          ctx.fillRect(barX, barY, barW, barH);
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillRect(barX, barY, (barW * clampedT) / totalDuration, barH);
-
-          // 秒數刻度
-          ctx.fillStyle = '#cbd5e1';
-          ctx.font = 'bold 18px "JetBrains Mono", monospace';
+          ctx.fillRect(barX, barY, barW, 18);
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(barX, barY, barW * (t / targetSec), 18);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = 'bold 13px ui-monospace, monospace';
           for (let s = 0; s <= 12; s += 2) {
-            const tx = barX + (barW * s) / totalDuration;
-            ctx.fillRect(tx - 1, barY - 8, 2, 34);
-            ctx.fillText(`${s}s`, tx, barY + 48);
+            const tx = barX + barW * (s / targetSec);
+            ctx.fillText(`${s}s`, tx, 338);
+          }
+        };
+
+        try {
+          drawFrame(0);
+          stream = testCanvas.captureStream(30);
+          recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch (err) {
+          if (stream) stream.getTracks().forEach((tr) => tr.stop());
+          showToast('無法啟動影片錄製器，請直接匯入本機影片。', 'error', 3600);
+          return;
+        }
+
+        let drawTimer = null;
+        let safetyTimer = null;
+        const startPerf = performance.now();
+
+        const stopTimers = () => {
+          if (drawTimer) {
+            clearInterval(drawTimer);
+            drawTimer = null;
+          }
+          if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
           }
         };
 
         const finishRecording = () => {
-          state.isGeneratingSample = false;
-          generateSampleBtn.disabled = false;
-          generateSampleText.textContent = '⏱️ 載入測試計時影片';
-          stream.getTracks().forEach((tr) => tr.stop());
+          stopTimers();
+          if (recorder && recorder.state !== 'inactive') {
+            try {
+              recorder.stop();
+            } catch (_) {}
+          }
         };
 
-        recorder.onstop = () => {
-          const finalMime = recorder.mimeType || mimeType || 'video/webm';
-          const blob = new Blob(chunks, { type: finalMime });
-          finishRecording();
-          if (blob.size === 0) {
-            showToast('測試影片產生失敗，請直接匯入本機影片', 'error');
-            return;
-          }
-          // 同步設定為 30 FPS 方便測試
-          state.fps = 30;
-          syncControlPanelUI();
-          saveState();
-          loadVideoFromBlobOrFile(blob, '測試計時影片 (12.000s)', totalDuration);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
 
         recorder.onerror = () => {
-          finishRecording();
-          showToast('錄製測試影片時發生錯誤', 'error');
+          stopTimers();
+          if (stream) stream.getTracks().forEach((tr) => tr.stop());
+          setBtnState(false, '⏱️ 載入測試計時影片');
+          showToast('產生測試影片失敗，請改用本機影片匯入。', 'error', 3500);
         };
 
-        drawFrame(0);
-        recorder.start(250);
-        const startPerf = performance.now();
-        let lastDisplayedSec = 0;
+        recorder.onstop = () => {
+          stopTimers();
+          if (stream) stream.getTracks().forEach((tr) => tr.stop());
+          setBtnState(false, '⏱️ 載入測試計時影片');
 
-        const timerId = setInterval(() => {
-          const elapsed = (performance.now() - startPerf) / 1000;
-          if (elapsed >= totalDuration) {
-            clearInterval(timerId);
-            drawFrame(totalDuration);
-            generateSampleText.textContent = '⏳ 產生中 12/12s';
-            setTimeout(() => {
-              if (recorder.state === 'recording') {
-                recorder.stop();
-              }
-            }, 90);
+          if (chunks.length === 0) {
+            showToast('測試影片產生內容為空，請重試或直接匯入影片。', 'error', 3500);
             return;
           }
-          drawFrame(elapsed);
-          const floored = Math.floor(elapsed);
-          if (floored !== lastDisplayedSec) {
-            lastDisplayedSec = floored;
-            generateSampleText.textContent = `⏳ 產生中 ${floored}/12s`;
+
+          const finalMime = recorder.mimeType || mimeType || 'video/webm';
+          const blob = new Blob(chunks, { type: finalMime });
+          if (blob.size <= 0) {
+            showToast('測試影片檔案大小異常，請直接匯入本機影片。', 'error', 3500);
+            return;
           }
-        }, 1000 / sampleFps);
-      }
 
-      // =========================================================================
-      // 10. 影片結尾邊界通知視窗
-      // =========================================================================
-      function showEndOfVideoModal(currentTime, duration, reasonText) {
-        state.endModalOpenedAt = Date.now();
-        if (document.activeElement && typeof document.activeElement.blur === 'function') {
-          document.activeElement.blur();
+          state.fps = 30;
+          syncControlPanelUI();
+          saveState();
+          loadVideoFromBlobOrFile(blob, '測試計時影片 (12.000s)', {
+            knownDuration: targetSec,
+            isTestVideo: true
+          });
+        };
+
+        setBtnState(true, '⏳ 產生中 0/12s…');
+        try {
+          recorder.start(250);
+        } catch (err) {
+          if (stream) stream.getTracks().forEach((tr) => tr.stop());
+          setBtnState(false, '⏱️ 載入測試計時影片');
+          showToast('無法開始錄製測試影片，請直接匯入本機影片。', 'error', 3500);
+          return;
         }
-        document.getElementById('endModalCurrentTime').textContent = `${formatTime3(currentTime)} s`;
-        document.getElementById('endModalStepInfo').textContent = formatStepDescription();
-        document.getElementById('endModalTotalDuration').textContent =
-          duration !== null ? `${formatTime3(duration)} s` : '未知';
-        document.getElementById('endModalMessage').textContent =
-          reasonText || '影片已停在最後一幀，無法再完整前進指定的間隔。您可以直接複製目前已記錄的實驗數據。';
-        endOfVideoModal.classList.remove('hidden');
+
+        drawTimer = setInterval(() => {
+          const elapsed = (performance.now() - startPerf) / 1000;
+          drawFrame(elapsed);
+          const shown = Math.min(12, Math.floor(elapsed));
+          setBtnState(true, `⏳ 產生中 ${shown}/12s…`);
+          if (elapsed >= recordLimitSec) {
+            drawFrame(targetSec);
+            finishRecording();
+          }
+        }, 33);
+
+        safetyTimer = setTimeout(finishRecording, 15000);
       }
 
-      function closeEndOfVideoModal() {
-        endOfVideoModal.classList.add('hidden');
+      // === 播放循環 ===
+      function startPlayLoop() {
+        stopPlayLoop();
+        const tick = () => {
+          if (video.paused || video.ended) {
+            stopPlayLoop();
+            return;
+          }
+          updateTimeReadout(video.currentTime);
+          state.playRafId = requestAnimationFrame(tick);
+        };
+        state.playRafId = requestAnimationFrame(tick);
       }
 
-      // =========================================================================
-      // 11. 數據表格渲染、模式切換、欄列管理與連續輸入
-      // =========================================================================
-      function updateCounters() {
-        const rowBadge = document.getElementById('rowCountBadge');
-        const colDisplay = document.getElementById('colCountDisplay');
-        if (rowBadge) rowBadge.textContent = `${state.rows.length} 列`;
-        if (colDisplay) colDisplay.textContent = String(state.customCols.length);
+      function stopPlayLoop() {
+        if (state.playRafId !== null) {
+          cancelAnimationFrame(state.playRafId);
+          state.playRafId = null;
+        }
       }
 
-      function notifyLockedField() {
-        const now = Date.now();
-        if (now - state.lastLockToastAt < 2500) return;
-        state.lastLockToastAt = now;
-        showToast('目前為鎖定模式，如需修改影格數或時間，請點擊「🔒 鎖定模式」切換至修改模式', 'info');
+      // === 表格渲染與前置欄邏輯 ===
+      function getVisibleMetaColumns() {
+        if (state.metaColumnMode === 'frame') return ['frame'];
+        if (state.metaColumnMode === 'both') return ['frame', 'time'];
+        return ['time'];
+      }
+
+      function getFocusableSpecsForCurrentMode() {
+        const specs = [];
+        if (state.editMode) {
+          getVisibleMetaColumns().forEach((m) => specs.push({ kind: m, colIdx: -1 }));
+        }
+        state.columns.forEach((_, idx) => specs.push({ kind: 'data', colIdx: idx }));
+        return specs;
+      }
+
+      function createRowElement(row, rowIdx) {
+        const tr = document.createElement('tr');
+        tr.dataset.rowIdx = String(rowIdx);
+        if (rowIdx === state.activeRowIdx) tr.classList.add('active-row');
+
+        // # 序號欄
+        const tdIdx = document.createElement('td');
+        tdIdx.className = 'td-idx font-mono-num';
+        tdIdx.textContent = String(rowIdx + 1);
+        tr.appendChild(tdIdx);
+
+        // 前置欄：依選單顯示 影格數 / 時間 / 兩者
+        const metas = getVisibleMetaColumns();
+        metas.forEach((metaKind) => {
+          const td = document.createElement('td');
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.autocomplete = 'off';
+          input.setAttribute('autocorrect', 'off');
+          input.setAttribute('autocapitalize', 'off');
+          input.spellcheck = false;
+          input.setAttribute('enterkeyhint', 'next');
+          input.dataset.kind = metaKind;
+
+          if (metaKind === 'frame') {
+            input.value = String(row.frame);
+            input.setAttribute('inputmode', 'text');
+            input.setAttribute('aria-label', `第 ${rowIdx + 1} 列影格數`);
+          } else {
+            input.value = formatTime3(row.time);
+            input.setAttribute('inputmode', 'text');
+            input.setAttribute('aria-label', `第 ${rowIdx + 1} 列時間`);
+          }
+
+          if (state.editMode) {
+            input.readOnly = false;
+            input.className = 'cell-input no-ios-zoom font-mono-num meta-editable';
+          } else {
+            input.readOnly = true;
+            input.tabIndex = -1;
+            input.className = 'cell-input no-ios-zoom font-mono-num meta-locked';
+          }
+          td.appendChild(input);
+          tr.appendChild(td);
+        });
+
+        // 自訂數據欄
+        state.columns.forEach((col, colIdx) => {
+          const td = document.createElement('td');
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.inputMode = 'text';
+          input.autocomplete = 'off';
+          input.setAttribute('autocorrect', 'off');
+          input.setAttribute('autocapitalize', 'off');
+          input.spellcheck = false;
+          input.setAttribute('enterkeyhint', 'next');
+          input.placeholder = '輸入數據…';
+          input.value = row.values[colIdx] ?? '';
+          input.dataset.kind = 'data';
+          input.dataset.colIdx = String(colIdx);
+          input.className = 'cell-input no-ios-zoom font-mono-num';
+          input.setAttribute('aria-label', `第 ${rowIdx + 1} 列 ${col.name}`);
+          td.appendChild(input);
+          tr.appendChild(td);
+        });
+
+        // 刪除列按鈕
+        const tdDel = document.createElement('td');
+        tdDel.className = 'td-del';
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'touch-btn row-del-btn';
+        delBtn.dataset.action = 'delete-row';
+        delBtn.title = '刪除此列';
+        delBtn.textContent = '×';
+        tdDel.appendChild(delBtn);
+        tr.appendChild(tdDel);
+
+        return tr;
+      }
+
+      function renderTable() {
+        const savedScrollTop = tableScrollWrap.scrollTop;
+        const savedScrollLeft = tableScrollWrap.scrollLeft;
+
+        // 渲染表頭
+        tableHead.innerHTML = '';
+        const headTr = document.createElement('tr');
+
+        const thIdx = document.createElement('th');
+        thIdx.className = 'th-idx';
+        thIdx.textContent = '#';
+        headTr.appendChild(thIdx);
+
+        const iconPrefix = state.editMode ? '✏️' : '🔒';
+        getVisibleMetaColumns().forEach((metaKind) => {
+          const th = document.createElement('th');
+          th.className = `th-meta${state.editMode ? ' is-editing' : ''}`;
+          th.textContent = metaKind === 'frame' ? `${iconPrefix} 影格數` : `${iconPrefix} 時間 (s)`;
+          headTr.appendChild(th);
+        });
+
+        state.columns.forEach((col, colIdx) => {
+          const th = document.createElement('th');
+          th.className = 'th-data';
+          const wrap = document.createElement('div');
+          wrap.className = 'col-header-inner';
+
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.value = col.name;
+          nameInput.className = 'col-name-input no-ios-zoom';
+          nameInput.dataset.colIdx = String(colIdx);
+          nameInput.placeholder = `數據 ${colIdx + 1}`;
+          nameInput.setAttribute('aria-label', `欄位 ${colIdx + 1} 名稱`);
+          wrap.appendChild(nameInput);
+
+          if (state.columns.length > 1) {
+            const colDel = document.createElement('button');
+            colDel.type = 'button';
+            colDel.className = 'touch-btn col-del-btn';
+            colDel.dataset.action = 'delete-col';
+            colDel.dataset.colIdx = String(colIdx);
+            colDel.title = `刪除欄位「${col.name}」`;
+            colDel.textContent = '×';
+            wrap.appendChild(colDel);
+          }
+
+          th.appendChild(wrap);
+          headTr.appendChild(th);
+        });
+
+        const thDel = document.createElement('th');
+        thDel.className = 'th-del';
+        thDel.textContent = '刪除';
+        headTr.appendChild(thDel);
+
+        tableHead.appendChild(headTr);
+
+        // 渲染表身
+        tableBody.innerHTML = '';
+        state.rows.forEach((row, rowIdx) => {
+          tableBody.appendChild(createRowElement(row, rowIdx));
+        });
+
+        tableScrollWrap.scrollTop = savedScrollTop;
+        tableScrollWrap.scrollLeft = savedScrollLeft;
+        updateCounters();
+      }
+
+      function highlightActiveRow(rowIdx) {
+        state.activeRowIdx = rowIdx;
+        tableBody.querySelectorAll('tr.active-row').forEach((tr) => tr.classList.remove('active-row'));
+        if (rowIdx >= 0) {
+          const target = tableBody.querySelector(`tr[data-row-idx="${rowIdx}"]`);
+          if (target) target.classList.add('active-row');
+        }
+      }
+
+      function focusCell(rowIdx, kind, colIdx = -1) {
+        const tr = tableBody.querySelector(`tr[data-row-idx="${rowIdx}"]`);
+        if (!tr) return false;
+        let selector = `input[data-kind="${kind}"]`;
+        if (kind === 'data') {
+          selector = `input[data-kind="data"][data-col-idx="${colIdx}"]`;
+        }
+        const input = tr.querySelector(selector);
+        if (!input) return false;
+        highlightActiveRow(rowIdx);
+        scrollRowIntoTableContainer(tr);
+        try {
+          input.focus({ preventScroll: true });
+        } catch (_) {
+          input.focus();
+        }
+        window.scrollTo(0, 0);
+        return true;
       }
 
       function previewRowTimeIfNeeded(rowTime) {
@@ -1317,164 +2530,158 @@
         let target = Math.max(0, cleanTimeNumber(rowTime));
         if (dur !== null && target > dur) target = dur;
         if (Math.abs((video.currentTime || 0) - target) <= 0.002) return;
+        clearBoundaryTimer();
+        state.pendingBoundaryCheck = null;
+        if (!video.paused) video.pause();
         applyCurrentTimeToVideoElement(target);
         updateTimeReadout(target);
       }
 
-      function updateEditModeUI() {
-        const btn = document.getElementById('toggleEditModeBtn');
-        const iconEl = document.getElementById('toggleEditModeIcon');
-        const textEl = document.getElementById('toggleEditModeText');
-        const banner = document.getElementById('editModeBanner');
+      // === 連續記錄流程 & 手動間隔步進 ===
+      function startContinuousRecordingFromStart() {
+        const startT = getLiveStartTime();
+        const dur = getEffectiveDuration();
+        const safeStart = dur !== null ? Math.min(startT, dur) : startT;
+        const startF = calcFrameFromTime(safeStart);
 
-        document.body.classList.toggle('edit-mode', state.editMode);
-
+        // 若原本在修改模式，自動切換回鎖定模式方便連續輸入
         if (state.editMode) {
-          btn.className =
-            'touch-btn px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 border border-amber-300 text-slate-950 text-xs font-extrabold shadow-sm inline-flex items-center gap-1';
-          iconEl.textContent = '✏️';
-          textEl.textContent = '修改模式';
-          banner.classList.remove('hidden');
-        } else {
-          btn.className =
-            'touch-btn px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-sm inline-flex items-center gap-1';
-          iconEl.textContent = '🔒';
-          textEl.textContent = '鎖定模式';
-          banner.classList.add('hidden');
+          state.editMode = false;
+          updateModeUI();
+          renderTable();
         }
-      }
 
-      function setEditMode(enabled, silent = false) {
-        const next = Boolean(enabled);
-        if (state.editMode === next) return;
-        state.editMode = next;
+        let targetRowIdx = 0;
+        const isRowBlank = (r) => r && r.values.every((v) => String(v ?? '').trim() === '');
 
-        if (!state.editMode) {
-          state.rows.forEach((r) => {
-            r.frame = Math.max(0, Math.round(Number(r.frame) || 0));
-            r.time = Math.max(0, cleanTimeNumber(Number(r.time) || 0));
+        if (state.rows.length === 0) {
+          state.rows.push({
+            id: uid('row'),
+            frame: startF,
+            time: safeStart,
+            values: state.columns.map(() => '')
           });
-          saveState();
-        }
-
-        updateEditModeUI();
-        renderTable();
-
-        if (!silent) {
-          showToast(
-            state.editMode
-              ? '✏️ 已切換至「修改模式」：影格數、時間與所有數據皆可修改'
-              : '🔒 已切換回「鎖定模式」：影格數與時間欄已鎖定保護',
-            state.editMode ? 'warning' : 'success'
-          );
-        }
-      }
-
-      function handleEditModeEnter(rIdx, fieldType, cIdx = -1) {
-        let nextId = null;
-        let nextRowIdx = rIdx;
-
-        if (fieldType === 'frame') {
-          nextId = `row-${rIdx}-time`;
-        } else if (fieldType === 'time') {
-          nextId = `row-${rIdx}-col-0`;
-        } else if (fieldType === 'col') {
-          if (cIdx < state.customCols.length - 1) {
-            nextId = `row-${rIdx}-col-${cIdx + 1}`;
-          } else if (rIdx < state.rows.length - 1) {
-            nextRowIdx = rIdx + 1;
-            nextId = `row-${nextRowIdx}-frame`;
-          }
-        }
-
-        if (nextId) {
-          const nextEl = document.getElementById(nextId);
-          if (nextEl) {
-            focusCellWithoutPageJump(nextEl, tableBody.children[nextRowIdx]);
-            nextEl.select();
-          }
+          targetRowIdx = 0;
+          renderTable();
+        } else if (isRowBlank(state.rows[state.rows.length - 1])) {
+          targetRowIdx = state.rows.length - 1;
+          state.rows[targetRowIdx].frame = startF;
+          state.rows[targetRowIdx].time = safeStart;
+          renderTable();
+        } else if (isRowBlank(state.rows[0])) {
+          targetRowIdx = 0;
+          state.rows[0].frame = startF;
+          state.rows[0].time = safeStart;
+          renderTable();
         } else {
-          if (document.activeElement && typeof document.activeElement.blur === 'function') {
-            document.activeElement.blur();
+          state.rows.push({
+            id: uid('row'),
+            frame: startF,
+            time: safeStart,
+            values: state.columns.map(() => '')
+          });
+          targetRowIdx = state.rows.length - 1;
+          tableBody.appendChild(createRowElement(state.rows[targetRowIdx], targetRowIdx));
+          updateCounters();
+          showToast('已保留既有數據，並從起點新增一列。', 'info');
+        }
+
+        saveState();
+        // 必須在點擊事件內同步聚焦輸入格，平板虛擬鍵盤才會立刻彈出且不中斷
+        focusCell(targetRowIdx, 'data', 0);
+        seekVideoExact(safeStart, { primeIfNeeded: true });
+      }
+
+      function stepVideoByInterval(direction) {
+        if (!state.hasVideo) {
+          showToast('請先匯入影片或載入測試計時影片。', 'warn');
+          return;
+        }
+        const stepSec = getStepSeconds();
+        const baseTime = cleanTimeNumber(video.currentTime || 0);
+        const dur = getEffectiveDuration();
+
+        if (direction > 0) {
+          const nextTime = cleanTimeNumber(baseTime + stepSec);
+          if (dur !== null && (baseTime >= dur - 0.002 || nextTime > dur + 0.002)) {
+            seekVideoExact(dur, { primeIfNeeded: true });
+            showEndOfVideoModal(baseTime, dur);
+            return;
           }
-          showToast('已移動至最後一格，可點擊「完成並鎖定」結束修改', 'info');
+          seekVideoExact(nextTime, {
+            primeIfNeeded: true,
+            boundaryCheck: {
+              baseTime,
+              stepSec,
+              nextTime,
+              targetRowIdx: null
+            }
+          });
+        } else {
+          const prevTime = Math.max(0, cleanTimeNumber(baseTime - stepSec));
+          seekVideoExact(prevTime, { primeIfNeeded: true });
         }
       }
 
-      // 鎖定模式下按下虛擬鍵盤 Enter：自動前進同列下一欄，或推進影片新增下一列（鍵盤不收合）
-      function handleCellEnterAdvance(rIdx, cIdx) {
-        syncNumericInputsFromDOM();
+      function handleTableEnterKey(rowIdx, kind, colIdx) {
+        const specs = getFocusableSpecsForCurrentMode();
+        const curPos = specs.findIndex((sp) => sp.kind === kind && (kind !== 'data' || sp.colIdx === colIdx));
 
-        // 若同一列後方還有其他數據欄，先跳至下一欄
-        if (cIdx < state.customCols.length - 1) {
-          const nextColEl = document.getElementById(`row-${rIdx}-col-${cIdx + 1}`);
-          if (nextColEl) {
-            focusCellWithoutPageJump(nextColEl, tableBody.children[rIdx]);
+        // 1. 同一列還有下一格 → 直接跳格
+        if (curPos >= 0 && curPos < specs.length - 1) {
+          const next = specs[curPos + 1];
+          focusCell(rowIdx, next.kind, next.colIdx);
+          return;
+        }
+
+        // 2. 已在該列最後一格
+        if (state.editMode) {
+          // 修改模式：不推進影片、不新增列，僅順著跳到下一列
+          if (rowIdx < state.rows.length - 1) {
+            const firstSpec = specs[0];
+            focusCell(rowIdx + 1, firstSpec.kind, firstSpec.colIdx);
+            previewRowTimeIfNeeded(state.rows[rowIdx + 1].time);
+          } else {
+            showToast('已到最後一列（修改模式不會自動新增列）。', 'info');
           }
           return;
         }
 
-        // 若下方已存在預先新增的列，直接跳至該列並對齊影片時間
-        if (rIdx < state.rows.length - 1) {
-          const nextRowIdx = rIdx + 1;
-          const nextEl = document.getElementById(`row-${nextRowIdx}-col-0`);
-          if (nextEl) {
-            focusCellWithoutPageJump(nextEl, tableBody.children[nextRowIdx]);
-          }
-          if (state.hasVideo) {
-            seekVideoExact(state.rows[nextRowIdx].time, { primeIfNeeded: true });
-          }
+        // 鎖定模式：若下方已有其他列，先跳往下一列並預覽對應時間
+        if (rowIdx < state.rows.length - 1) {
+          focusCell(rowIdx + 1, 'data', 0);
+          previewRowTimeIfNeeded(state.rows[rowIdx + 1].time);
           return;
         }
 
-        // 已在最後一列最後一欄：驗證間隔並檢查影片結尾邊界
+        // 鎖定模式且已在最後一列：檢查影片結尾 → 推進影片 → 同步新增列並保持鍵盤開啟
         const stepSec = getStepSeconds();
-        if (stepSec <= 0) {
-          showToast('請先設定大於 0 的前進間隔', 'warning');
-          return;
-        }
-
-        const baseTime = state.rows[rIdx] ? state.rows[rIdx].time : 0;
+        const baseTime = cleanTimeNumber(state.rows[rowIdx]?.time ?? (video.currentTime || 0));
         const nextTime = cleanTimeNumber(baseTime + stepSec);
         const dur = getEffectiveDuration();
 
-        if (state.hasVideo && dur !== null) {
-          if (baseTime >= dur - BOUNDARY_TOLERANCE) {
-            seekVideoExact(dur, { primeIfNeeded: true });
-            showEndOfVideoModal(
-              baseTime,
-              dur,
-              '目前畫面已經位於影片結尾，無法再往前推進。您可以直接複製目前已記錄的實驗數據。'
-            );
-            return;
-          }
-          if (nextTime > dur + BOUNDARY_TOLERANCE) {
-            seekVideoExact(dur, { primeIfNeeded: true });
-            showEndOfVideoModal(
-              baseTime,
-              dur,
-              `加上指定間隔 (${formatStepDescription()}) 後將到達 ${formatTime3(nextTime)} 秒，超過影片總長 ${formatTime3(dur)} 秒。畫面已停在最後一幀，您可以直接複製目前已記錄的數據。`
-            );
-            return;
-          }
+        if (state.hasVideo && dur !== null && (baseTime >= dur - 0.002 || nextTime > dur + 0.002)) {
+          seekVideoExact(dur, { primeIfNeeded: true });
+          const active = document.activeElement;
+          if (active && active.classList.contains('cell-input')) active.blur();
+          showEndOfVideoModal(baseTime, dur);
+          return;
         }
 
-        // 直接附加單一新 <tr> 並同步 focus，確保 iPadOS / Android 虛擬鍵盤全程保持開啟不收合
         const newRow = {
-          frame: computeFrame(nextTime),
+          id: uid('row'),
+          frame: calcFrameFromTime(nextTime),
           time: nextTime,
-          values: state.customCols.map(() => '')
+          values: state.columns.map(() => '')
         };
-        const newIdx = state.rows.length;
+        const newRowIdx = state.rows.length;
         state.rows.push(newRow);
-
-        const tr = buildRowElement(newRow, newIdx);
-        tableBody.appendChild(tr);
+        tableBody.appendChild(createRowElement(newRow, newRowIdx));
         updateCounters();
         saveState();
 
-        const nextInput = document.getElementById(`row-${newIdx}-col-0`);
-        focusCellWithoutPageJump(nextInput, tr);
+        // 同步轉移焦點，讓平板虛擬鍵盤全程保持開啟不收合
+        focusCell(newRowIdx, 'data', 0);
 
         if (state.hasVideo) {
           seekVideoExact(nextTime, {
@@ -1483,506 +2690,62 @@
               baseTime,
               stepSec,
               nextTime,
-              targetRowIdx: newIdx
-            }
-          });
-        }
-      }
-
-      function buildRowElement(row, rIdx) {
-        const tr = document.createElement('tr');
-        tr.className = state.editMode
-          ? 'bg-amber-950/10 hover:bg-amber-950/20 transition-colors'
-          : 'hover:bg-slate-900/70 transition-colors';
-
-        // 序號欄
-        const idxTd = document.createElement('td');
-        idxTd.className = 'px-2 py-1.5 text-center font-mono-num text-xs text-slate-400 w-10 select-none';
-        idxTd.textContent = String(rIdx + 1);
-        tr.appendChild(idxTd);
-
-        // 第 1 直行：影格數
-        const frameTd = document.createElement('td');
-        frameTd.className = 'px-1.5 py-1.5 w-24 sm:w-28';
-        const frameInput = document.createElement('input');
-        frameInput.id = `row-${rIdx}-frame`;
-        frameInput.type = 'text';
-        frameInput.value = String(row.frame);
-
-        // 第 2 直行：時間 (s)
-        const timeTd = document.createElement('td');
-        timeTd.className = 'px-1.5 py-1.5 w-28 sm:w-32';
-        const timeInput = document.createElement('input');
-        timeInput.id = `row-${rIdx}-time`;
-        timeInput.type = 'text';
-        timeInput.value = formatTime3(row.time);
-
-        if (state.editMode) {
-          frameInput.readOnly = false;
-          frameInput.tabIndex = 0;
-          frameInput.setAttribute('inputmode', 'numeric');
-          frameInput.setAttribute('enterkeyhint', 'next');
-          frameInput.autocomplete = 'off';
-          frameInput.className = 'cell-meta-editing font-mono-num text-amber-300 text-center';
-
-          frameInput.addEventListener('focus', () => {
-            if (state.rows[rIdx]) previewRowTimeIfNeeded(state.rows[rIdx].time);
-          });
-          frameInput.addEventListener('input', (e) => {
-            const cleaned = String(e.target.value ?? '').replace(/[^\d]/g, '');
-            if (e.target.value !== cleaned) e.target.value = cleaned;
-            if (cleaned === '' || !state.rows[rIdx]) return;
-            const newFrame = parseInt(cleaned, 10);
-            if (!Number.isNaN(newFrame) && newFrame >= 0) {
-              const newTime = cleanTimeNumber(newFrame / state.fps);
-              state.rows[rIdx].frame = newFrame;
-              state.rows[rIdx].time = newTime;
-              timeInput.value = formatTime3(newTime);
-              previewRowTimeIfNeeded(newTime);
-              saveState();
-            }
-          });
-          frameInput.addEventListener('blur', (e) => {
-            if (!state.rows[rIdx]) return;
-            e.target.value = String(state.rows[rIdx].frame);
-          });
-          frameInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.isComposing) {
-              e.preventDefault();
-              handleEditModeEnter(rIdx, 'frame');
-            }
-          });
-
-          timeInput.readOnly = false;
-          timeInput.tabIndex = 0;
-          timeInput.setAttribute('inputmode', 'decimal');
-          timeInput.setAttribute('enterkeyhint', 'next');
-          timeInput.autocomplete = 'off';
-          timeInput.className = 'cell-meta-editing font-mono-num text-sky-300 text-center';
-
-          timeInput.addEventListener('focus', () => {
-            if (state.rows[rIdx]) previewRowTimeIfNeeded(state.rows[rIdx].time);
-          });
-          timeInput.addEventListener('input', (e) => {
-            const cleaned = normalizeDecimalInput(e.target.value);
-            if (e.target.value !== cleaned) e.target.value = cleaned;
-            if (cleaned === '' || !state.rows[rIdx]) return;
-            const val = parseFloat(cleaned);
-            if (!Number.isNaN(val) && val >= 0) {
-              const newTime = cleanTimeNumber(val);
-              const newFrame = computeFrame(newTime);
-              state.rows[rIdx].time = newTime;
-              state.rows[rIdx].frame = newFrame;
-              frameInput.value = String(newFrame);
-              previewRowTimeIfNeeded(newTime);
-              saveState();
-            }
-          });
-          timeInput.addEventListener('blur', (e) => {
-            if (!state.rows[rIdx]) return;
-            e.target.value = formatTime3(state.rows[rIdx].time);
-            const dur = getEffectiveDuration();
-            if (state.hasVideo && dur !== null && state.rows[rIdx].time > dur + BOUNDARY_TOLERANCE) {
-              showToast(`提醒：此列時間 (${formatTime3(state.rows[rIdx].time)} s) 超過影片總長 (${formatTime3(dur)} s)`, 'warning');
-            }
-          });
-          timeInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.isComposing) {
-              e.preventDefault();
-              handleEditModeEnter(rIdx, 'time');
+              targetRowIdx: newRowIdx
             }
           });
         } else {
-          frameInput.readOnly = true;
-          frameInput.tabIndex = -1;
-          frameInput.className = 'cell-locked font-mono-num text-amber-300 text-center';
-          frameInput.addEventListener('click', notifyLockedField);
-
-          timeInput.readOnly = true;
-          timeInput.tabIndex = -1;
-          timeInput.className = 'cell-locked font-mono-num text-sky-300 text-center';
-          timeInput.addEventListener('click', notifyLockedField);
+          updateTimeReadout(nextTime);
         }
+      }
 
-        frameTd.appendChild(frameInput);
-        tr.appendChild(frameTd);
+      // === 複製為 TSV（Excel / Google 試算表直貼分欄） ===
+      function sanitizeTsvCell(v) {
+        return String(v ?? '').replace(/\t|\r?\n/g, ' ');
+      }
 
-        timeTd.appendChild(timeInput);
-        tr.appendChild(timeTd);
+      function buildTsvText() {
+        const metas = getVisibleMetaColumns();
+        const header = [];
+        metas.forEach((m) => header.push(m === 'frame' ? '影格數' : '時間 (s)'));
+        state.columns.forEach((c) => header.push(sanitizeTsvCell(c.name)));
 
-        // 右側自訂數據欄位
-        state.customCols.forEach((_, cIdx) => {
-          const td = document.createElement('td');
-          td.className = 'px-1.5 py-1.5 min-w-[130px]';
-
-          const input = document.createElement('input');
-          input.id = `row-${rIdx}-col-${cIdx}`;
-          input.type = 'text';
-          input.setAttribute('inputmode', 'decimal');
-          input.setAttribute('enterkeyhint', 'next');
-          input.autocomplete = 'off';
-          input.placeholder = '輸入數據...';
-          input.value = row.values[cIdx] ?? '';
-          input.className = 'cell-editable font-mono-num';
-
-          input.addEventListener('focus', () => {
-            if (state.editMode && state.rows[rIdx]) {
-              previewRowTimeIfNeeded(state.rows[rIdx].time);
-            }
-          });
-
-          input.addEventListener('input', (e) => {
-            if (state.rows[rIdx]) {
-              state.rows[rIdx].values[cIdx] = e.target.value;
-              saveState();
-            }
-          });
-
-          input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.isComposing) {
-              e.preventDefault();
-              if (state.editMode) {
-                handleEditModeEnter(rIdx, 'col', cIdx);
-              } else {
-                handleCellEnterAdvance(rIdx, cIdx);
-              }
-            }
-          });
-
-          td.appendChild(input);
-          tr.appendChild(td);
+        const lines = [header.join('\t')];
+        state.rows.forEach((row) => {
+          const cols = [];
+          metas.forEach((m) => cols.push(m === 'frame' ? String(row.frame) : formatTime3(row.time)));
+          state.columns.forEach((_, idx) => cols.push(sanitizeTsvCell(row.values[idx] ?? '')));
+          lines.push(cols.join('\t'));
         });
-
-        // 單列刪除按鈕
-        const actionTd = document.createElement('td');
-        actionTd.className = 'px-2 py-1.5 text-center w-12';
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.title = '刪除此列';
-        delBtn.className = 'touch-btn w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-rose-900/70 text-slate-400 hover:text-rose-300 text-xs font-bold inline-flex items-center justify-center';
-        delBtn.textContent = '×';
-        delBtn.addEventListener('click', () => {
-          state.rows.splice(rIdx, 1);
-          renderTable();
-          saveState();
-        });
-        actionTd.appendChild(delBtn);
-        tr.appendChild(actionTd);
-
-        return tr;
+        return lines.join('\n');
       }
 
-      function renderTable() {
-        // 渲染表頭
-        tableHead.innerHTML = '';
-        const headTr = document.createElement('tr');
-        headTr.className = 'bg-slate-900 border-b border-slate-700 text-xs font-bold text-slate-300';
-
-        const thIdx = document.createElement('th');
-        thIdx.className = 'px-2 py-2 text-center w-10 text-slate-400';
-        thIdx.textContent = '#';
-        headTr.appendChild(thIdx);
-
-        const thFrame = document.createElement('th');
-        thFrame.className = state.editMode
-          ? 'px-2 py-2 text-center w-24 sm:w-28 text-amber-300 bg-amber-950/40 select-none'
-          : 'px-2 py-2 text-center w-24 sm:w-28 text-amber-300 select-none';
-        thFrame.textContent = state.editMode ? '✏️ 影格數' : '🔒 影格數';
-        headTr.appendChild(thFrame);
-
-        const thTime = document.createElement('th');
-        thTime.className = state.editMode
-          ? 'px-2 py-2 text-center w-28 sm:w-32 text-sky-300 bg-sky-950/40 select-none'
-          : 'px-2 py-2 text-center w-28 sm:w-32 text-sky-300 select-none';
-        thTime.textContent = state.editMode ? '✏️ 時間 (s)' : '🔒 時間 (s)';
-        headTr.appendChild(thTime);
-
-        state.customCols.forEach((colName, cIdx) => {
-          const th = document.createElement('th');
-          th.className = 'px-1.5 py-1 min-w-[130px]';
-
-          const wrapper = document.createElement('div');
-          wrapper.className = 'flex items-center gap-1';
-
-          const nameInput = document.createElement('input');
-          nameInput.type = 'text';
-          nameInput.value = colName;
-          nameInput.setAttribute('aria-label', `欄位 ${cIdx + 1} 名稱`);
-          nameInput.className =
-            'no-ios-zoom flex-1 min-w-0 bg-slate-800 border border-slate-600 rounded-md px-2 py-0.5 font-bold text-white focus:outline-none focus:border-sky-400';
-          nameInput.addEventListener('input', (e) => {
-            state.customCols[cIdx] = e.target.value;
-            saveState();
-          });
-          wrapper.appendChild(nameInput);
-
-          if (state.customCols.length > 1) {
-            const delColBtn = document.createElement('button');
-            delColBtn.type = 'button';
-            delColBtn.title = '刪除此欄';
-            delColBtn.className =
-              'touch-btn w-6 h-6 rounded bg-slate-800 hover:bg-rose-900/70 text-slate-400 hover:text-rose-300 text-xs font-bold shrink-0';
-            delColBtn.textContent = '×';
-            delColBtn.addEventListener('click', () => requestRemoveCustomColumn(cIdx));
-            wrapper.appendChild(delColBtn);
-          }
-
-          th.appendChild(wrapper);
-          headTr.appendChild(th);
-        });
-
-        const thAction = document.createElement('th');
-        thAction.className = 'px-2 py-2 text-center w-12 text-slate-400';
-        thAction.textContent = '刪除';
-        headTr.appendChild(thAction);
-
-        tableHead.appendChild(headTr);
-
-        // 渲染表身
-        tableBody.innerHTML = '';
-        if (state.rows.length === 0) {
-          const emptyTr = document.createElement('tr');
-          const emptyTd = document.createElement('td');
-          emptyTd.colSpan = 4 + state.customCols.length;
-          emptyTd.className = 'py-8 px-4 text-center text-xs sm:text-sm text-slate-400';
-          emptyTd.textContent = '尚未建立數據列，請點擊上方「▶ 從起點開始連續記錄」或「+ 新增列」開始記錄。';
-          emptyTr.appendChild(emptyTd);
-          tableBody.appendChild(emptyTr);
-        } else {
-          state.rows.forEach((row, rIdx) => {
-            tableBody.appendChild(buildRowElement(row, rIdx));
-          });
-        }
-
-        updateCounters();
-      }
-
-      function addCustomColumn() {
-        const nextNum = state.customCols.length + 1;
-        state.customCols.push(`數據 ${nextNum}`);
-        state.rows.forEach((r) => r.values.push(''));
-        renderTable();
-        saveState();
-      }
-
-      function performRemoveCustomColumn(cIdx) {
-        if (state.customCols.length <= 1 || cIdx < 0 || cIdx >= state.customCols.length) return;
-        const removedName = state.customCols[cIdx] || `欄位 ${cIdx + 1}`;
-        state.customCols.splice(cIdx, 1);
-        state.rows.forEach((r) => r.values.splice(cIdx, 1));
-        renderTable();
-        saveState();
-        showToast(`已刪除欄位「${removedName}」`, 'info');
-      }
-
-      function requestRemoveCustomColumn(cIdx) {
-        if (state.customCols.length <= 1) {
-          showToast('至少需保留 1 個數據欄位', 'warning');
-          return;
-        }
-        const hasData = state.rows.some((r) => String(r.values[cIdx] ?? '').trim() !== '');
-        if (hasData) {
-          state.pendingDeleteColIndex = cIdx;
-          const colName = state.customCols[cIdx] || `欄位 ${cIdx + 1}`;
-          document.getElementById('deleteColConfirmText').textContent =
-            `欄位「${colName}」內已有紀錄數據，確定要一併刪除嗎？`;
-          deleteColConfirmModal.classList.remove('hidden');
-        } else {
-          performRemoveCustomColumn(cIdx);
-        }
-      }
-
-      function addManualRow() {
-        syncNumericInputsFromDOM();
-        let nextTime;
-        if (state.rows.length > 0) {
-          const stepSec = getStepSeconds() || 0;
-          nextTime = cleanTimeNumber(state.rows[state.rows.length - 1].time + stepSec);
-        } else {
-          nextTime = state.hasVideo ? cleanTimeNumber(video.currentTime || state.startTime) : state.startTime;
-        }
-
-        const dur = getEffectiveDuration();
-        if (state.hasVideo && dur !== null && nextTime > dur + BOUNDARY_TOLERANCE) {
-          showToast(`已接近影片結尾 (${formatTime3(dur)} s)，新增列時間自動對齊至結尾`, 'warning');
-          nextTime = dur;
-        }
-
-        const newRow = {
-          frame: computeFrame(nextTime),
-          time: nextTime,
-          values: state.customCols.map(() => '')
-        };
-        state.rows.push(newRow);
-        renderTable();
-        saveState();
-
-        const newIdx = state.rows.length - 1;
-        const inputEl = document.getElementById(`row-${newIdx}-col-0`);
-        focusCellWithoutPageJump(inputEl, tableBody.children[newIdx]);
-      }
-
-      function removeLastRow() {
-        if (state.rows.length === 0) return;
-        state.rows.pop();
-        renderTable();
-        saveState();
-      }
-
-      // =========================================================================
-      // 12. 從起點開始連續記錄與手動前後推進間隔
-      // =========================================================================
-      function startContinuousRecordingFromStart(mode = 'auto') {
-        syncNumericInputsFromDOM();
-        if (state.editMode) {
-          setEditMode(false, true);
-          showToast('已切換回「🔒 鎖定模式」開始連續取樣', 'info');
-        }
-
-        const stepSec = getStepSeconds();
-        if (stepSec <= 0) {
-          showToast('請先輸入大於 0 的前進間隔', 'warning');
-          return;
-        }
-
-        const dur = getEffectiveDuration();
-        if (state.hasVideo && dur !== null && state.startTime > dur + BOUNDARY_TOLERANCE) {
-          seekVideoExact(dur, { primeIfNeeded: true });
-          showEndOfVideoModal(
-            state.startTime,
-            dur,
-            `設定的取樣起點 (${formatTime3(state.startTime)} 秒) 超過影片總長 (${formatTime3(dur)} 秒)，請調整起點時間後再試。`
-          );
-          return;
-        }
-
-        // 若未指定模式且表格內已經有非空輸入資料，先彈出確認選擇
-        if (mode === 'auto' && state.rows.length > 0) {
-          const hasAnyData = state.rows.some((r) => r.values.some((v) => String(v ?? '').trim() !== ''));
-          if (hasAnyData) {
-            startActionModal.classList.remove('hidden');
-            return;
-          }
-          mode = 'overwrite';
-        }
-
-        const startT = cleanTimeNumber(state.startTime);
-        const startF = computeFrame(startT);
-        let targetRowIdx = 0;
-
-        if (mode === 'append' || state.rows.length === 0) {
-          state.rows.push({
-            frame: startF,
-            time: startT,
-            values: state.customCols.map(() => '')
-          });
-          targetRowIdx = state.rows.length - 1;
-        } else {
-          // overwrite：對齊第 1 列的影格數與時間
-          state.rows[0].frame = startF;
-          state.rows[0].time = startT;
-          targetRowIdx = 0;
-        }
-
-        renderTable();
-        saveState();
-
-        // 同步呼叫 focus，確保 iPadOS Safari 在點擊當下立刻開啟虛擬鍵盤且畫面不跳動
-        const targetInput = document.getElementById(`row-${targetRowIdx}-col-0`);
-        focusCellWithoutPageJump(targetInput, tableBody.children[targetRowIdx]);
-
-        if (state.hasVideo) {
-          seekVideoExact(startT, { primeIfNeeded: true });
-        }
-      }
-
-      function stepVideoByInterval(direction) {
-        syncNumericInputsFromDOM();
-        if (!state.hasVideo) {
-          showToast('請先點擊上方「📂 匯入影片」或「⏱️ 載入測試計時影片」', 'warning');
-          return;
-        }
-
-        const stepSec = getStepSeconds();
-        if (stepSec <= 0) {
-          showToast('請先輸入大於 0 的前進間隔', 'warning');
-          return;
-        }
-
-        const baseTime = cleanTimeNumber(video.currentTime || 0);
-        const dur = getEffectiveDuration();
-
-        if (direction > 0) {
-          const nextTime = cleanTimeNumber(baseTime + stepSec);
-          if (dur !== null) {
-            if (baseTime >= dur - BOUNDARY_TOLERANCE) {
-              seekVideoExact(dur, { primeIfNeeded: true });
-              showEndOfVideoModal(
-                baseTime,
-                dur,
-                '目前已經到達影片結尾，無法再往前推進。'
-              );
-              return;
-            }
-            if (nextTime > dur + BOUNDARY_TOLERANCE) {
-              seekVideoExact(dur, { primeIfNeeded: true });
-              showEndOfVideoModal(
-                baseTime,
-                dur,
-                `加上指定間隔 (${formatStepDescription()}) 後將到達 ${formatTime3(nextTime)} 秒，超過影片總長 ${formatTime3(dur)} 秒。畫面已停在最後一幀。`
-              );
-              return;
-            }
-          }
-          seekVideoExact(nextTime, { primeIfNeeded: true });
-        } else {
-          const prevTime = Math.max(0, cleanTimeNumber(baseTime - stepSec));
-          seekVideoExact(prevTime, { primeIfNeeded: true });
-        }
-      }
-
-      // =========================================================================
-      // 13. TSV 一鍵複製（相容 Excel / Google 試算表與 iFrame 環境）
-      // =========================================================================
-      function sanitizeTsvCell(val) {
-        return String(val ?? '').replace(/[\t\r\n]+/g, ' ').trim();
-      }
-
-      function buildTsvString() {
-        const header = ['影格數', '時間 (s)', ...state.customCols.map(sanitizeTsvCell)].join('\t');
-        const body = state.rows.map((r) => {
-          const vals = state.customCols.map((_, idx) => sanitizeTsvCell(r.values[idx]));
-          return [r.frame, formatTime3(r.time), ...vals].join('\t');
-        });
-        return [header, ...body].join('\n');
-      }
-
-      function showFallbackCopyModal(tsvText) {
-        const ta = document.getElementById('fallbackCopyTextarea');
-        ta.value = tsvText;
+      function openFallbackCopyModal(tsvText) {
+        fallbackCopyTextarea.value = tsvText;
         fallbackCopyModal.classList.remove('hidden');
         setTimeout(() => {
-          ta.focus();
-          ta.select();
           try {
-            ta.setSelectionRange(0, tsvText.length);
-          } catch (err) {
-            // 忽略舊版相容性錯誤
-          }
-        }, 50);
+            fallbackCopyTextarea.focus();
+            fallbackCopyTextarea.select();
+            fallbackCopyTextarea.setSelectionRange(0, tsvText.length);
+          } catch (_) {}
+        }, 60);
       }
 
       function copyTableToClipboard() {
         if (state.rows.length === 0) {
-          showToast('目前表格內沒有任何數據列可複製', 'warning');
+          showToast('目前沒有可複製的數據列。', 'warn');
           return;
         }
-        const tsvText = buildTsvString();
+        const tsvText = buildTsvText();
+        const modeLabelMap = { time: '時間', frame: '影格數', both: '影格數＋時間' };
+        const modeLabel = modeLabelMap[state.metaColumnMode] || '時間';
+        const successMsg = `已複製 ${state.rows.length} 列數據（含「${modeLabel}」欄位），可直接貼上至 Excel 或 Google 試算表！`;
 
-        // 優先使用 document.execCommand('copy')（相容 iFrame 與多數平板瀏覽器）
+        // 優先使用 document.execCommand('copy')，相容 iFrame 與多數平板瀏覽器
         let copied = false;
+        let tempTa = null;
         try {
-          const tempTa = document.createElement('textarea');
+          tempTa = document.createElement('textarea');
           tempTa.value = tsvText;
           tempTa.setAttribute('readonly', '');
           tempTa.style.position = 'fixed';
@@ -1993,345 +2756,555 @@
           tempTa.select();
           tempTa.setSelectionRange(0, tsvText.length);
           copied = document.execCommand('copy');
-          tempTa.remove();
         } catch (err) {
           copied = false;
+        } finally {
+          if (tempTa && tempTa.parentNode) {
+            tempTa.remove();
+          }
         }
 
         if (copied) {
-          showToast(`✅ 已複製 ${state.rows.length} 列數據！可直接貼上 Excel / Google 試算表`, 'success');
+          showToast(successMsg, 'success', 3200);
           return;
         }
 
-        // 備援 1：嘗試 Clipboard API
+        // 第二層備援：Clipboard API
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           navigator.clipboard
             .writeText(tsvText)
-            .then(() => {
-              showToast(`✅ 已複製 ${state.rows.length} 列數據！可直接貼上 Excel / Google 試算表`, 'success');
-            })
-            .catch(() => showFallbackCopyModal(tsvText));
+            .then(() => showToast(successMsg, 'success', 3200))
+            .catch(() => openFallbackCopyModal(tsvText));
+          return;
+        }
+
+        // 第三層備援：手動全選視窗
+        openFallbackCopyModal(tsvText);
+      }
+
+      // === 增減欄位 / 列 ===
+      function addColumn() {
+        const nextNum = state.columns.length + 1;
+        state.columns.push({ id: uid('col'), name: `數據 ${nextNum}` });
+        state.rows.forEach((row) => row.values.push(''));
+        renderTable();
+        saveState();
+        showToast(`已新增第 ${nextNum} 個數據欄`, 'info', 1600);
+      }
+
+      function removeColumnAt(colIdx) {
+        if (state.columns.length <= 1) {
+          showToast('至少須保留 1 個數據欄位。', 'warn');
+          return;
+        }
+        const col = state.columns[colIdx];
+        if (!col) return;
+        const hasData = state.rows.some((r) => String(r.values[colIdx] ?? '').trim() !== '');
+
+        const doRemove = () => {
+          state.columns.splice(colIdx, 1);
+          state.rows.forEach((r) => r.values.splice(colIdx, 1));
+          renderTable();
+          saveState();
+          showToast(`已刪除欄位「${col.name}」`, 'info', 1800);
+        };
+
+        if (hasData) {
+          openConfirmModal(
+            '刪除欄位確認',
+            `欄位「${col.name}」內已有實驗數據，確定要永久刪除此欄位嗎？`,
+            '確定刪除',
+            doRemove
+          );
         } else {
-          // 備援 2：顯示全選視窗供手動長按拷貝
-          showFallbackCopyModal(tsvText);
+          doRemove();
         }
       }
 
-      // =========================================================================
-      // 14. 綁定所有事件監聽器
-      // =========================================================================
+      function addRowAtCurrentTime() {
+        const t = state.hasVideo ? cleanTimeNumber(video.currentTime || 0) : (
+          state.rows.length > 0
+            ? cleanTimeNumber(state.rows[state.rows.length - 1].time + getStepSeconds())
+            : getLiveStartTime()
+        );
+        const newRow = {
+          id: uid('row'),
+          frame: calcFrameFromTime(t),
+          time: t,
+          values: state.columns.map(() => '')
+        };
+        const newIdx = state.rows.length;
+        state.rows.push(newRow);
+        tableBody.appendChild(createRowElement(newRow, newIdx));
+        updateCounters();
+        saveState();
+        focusCell(newIdx, 'data', 0);
+      }
+
+      // === 事件綁定 ===
       function bindEvents() {
-        // 關閉 WebView 提醒橫幅
-        document.getElementById('dismissWebviewBtn').addEventListener('click', () => {
-          document.getElementById('webviewBanner').classList.add('hidden');
+        dismissWebviewBannerBtn.addEventListener('click', () => {
+          webviewBanner.classList.add('hidden');
         });
 
-        // 匯入本機影片
+        // 匯入影片與測試影片
+        const triggerImport = () => videoFileInput.click();
+        importVideoBtn.addEventListener('click', triggerImport);
+        emptyImportBtn.addEventListener('click', triggerImport);
         videoFileInput.addEventListener('change', (e) => {
           const file = e.target.files && e.target.files[0];
+          videoFileInput.value = '';
           if (!file) return;
-          loadVideoFromBlobOrFile(file, file.name, null);
-          e.target.value = '';
+          loadVideoFromBlobOrFile(file, file.name);
         });
+        testVideoBtn.addEventListener('click', generateTestVideo);
+        emptyTestBtn.addEventListener('click', generateTestVideo);
 
-        // 產生測試計時影片
-        generateSampleBtn.addEventListener('click', generateSampleVideo);
-
-        // FPS 快捷按鈕
-        document.querySelectorAll('.fps-btn').forEach((btn) => {
+        // FPS 設定
+        fpsButtons.forEach((btn) => {
           btn.addEventListener('click', () => {
             const fpsVal = Number(btn.dataset.fps);
-            if (!Number.isFinite(fpsVal) || fpsVal <= 0) return;
+            if (!VALID_FPS_PRESETS.includes(fpsVal)) return;
             state.fps = fpsVal;
             syncControlPanelUI();
-            updateTimeReadout(video.currentTime || state.startTime);
+            updateTimeReadout();
             saveState();
+            showToast(`已切換幀率為 ${fpsVal} FPS`, 'info', 1400);
           });
         });
 
-        // 自訂 FPS 輸入框（自由輸入小數如 29.97，blur 時才正規化）
-        fpsInput.addEventListener('input', (e) => {
-          const cleaned = normalizeDecimalInput(e.target.value);
-          if (e.target.value !== cleaned) e.target.value = cleaned;
-          const val = parseFloat(cleaned);
-          if (Number.isFinite(val) && val >= 1 && val <= 2000) {
-            state.fps = val;
-            document.querySelectorAll('.fps-btn').forEach((btn) => {
-              const active = Number(btn.dataset.fps) === state.fps;
-              btn.className = active
-                ? 'fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-bold bg-sky-600 border border-sky-400 text-white'
-                : 'fps-btn touch-btn px-2 py-1 rounded-md text-xs font-mono-num font-semibold bg-slate-800 border border-slate-600 text-slate-200 hover:border-sky-400';
-            });
-            updateStepHint();
-            updateTimeReadout(video.currentTime || state.startTime);
+        fpsInput.addEventListener('input', () => {
+          const parsed = parseDecimalInput(fpsInput.value, { allowZero: false });
+          if (parsed !== null && parsed <= 1000) {
+            state.fps = Math.round(parsed * 100) / 100;
+            syncControlPanelUI({ syncInputs: false });
+            updateTimeReadout();
             saveState();
           }
         });
+
         fpsInput.addEventListener('blur', () => {
-          const val = parseFloat(normalizeDecimalInput(fpsInput.value));
-          state.fps = Number.isFinite(val) && val >= 1 && val <= 2000 ? val : 30;
-          syncControlPanelUI();
-          updateTimeReadout(video.currentTime || state.startTime);
+          const parsed = parseDecimalInput(fpsInput.value, { allowZero: false });
+          if (parsed !== null && parsed <= 1000) {
+            state.fps = Math.round(parsed * 100) / 100;
+          }
+          fpsInput.value = formatCompactNumber(state.fps);
+          syncControlPanelUI({ syncInputs: false });
+          updateTimeReadout();
           saveState();
         });
 
-        // 影片播放／暫停與時間軸同步
+        // 起點與前進間隔（輸入過程絕不覆寫 .value，避免大於 1 的小數點被吃掉）
+        startTimeInput.addEventListener('input', () => {
+          const parsed = parseDecimalInput(startTimeInput.value, { allowZero: true });
+          if (parsed !== null) {
+            state.startTime = cleanTimeNumber(parsed);
+            saveState();
+          }
+        });
+        startTimeInput.addEventListener('blur', () => {
+          const parsed = parseDecimalInput(startTimeInput.value, { allowZero: true });
+          state.startTime = parsed !== null ? cleanTimeNumber(parsed) : 0;
+          startTimeInput.value = formatCompactNumber(state.startTime);
+          saveState();
+        });
+
+        useCurrentTimeBtn.addEventListener('click', () => {
+          const cur = cleanTimeNumber(video.currentTime || 0);
+          state.startTime = cur;
+          startTimeInput.value = formatTime3(cur);
+          saveState();
+          showToast(`已將起點設為 ${formatTime3(cur)} 秒`, 'info', 1500);
+        });
+
+        stepValueInput.addEventListener('input', () => {
+          const parsed = parseDecimalInput(stepValueInput.value, { allowZero: false });
+          if (parsed !== null) {
+            state.stepValue = Math.round(parsed * 10000) / 10000;
+            syncControlPanelUI({ syncInputs: false });
+            saveState();
+          }
+        });
+        stepValueInput.addEventListener('blur', () => {
+          const parsed = parseDecimalInput(stepValueInput.value, { allowZero: false });
+          if (parsed !== null) {
+            state.stepValue = Math.round(parsed * 10000) / 10000;
+          }
+          stepValueInput.value = formatCompactNumber(state.stepValue);
+          syncControlPanelUI({ syncInputs: false });
+          saveState();
+        });
+
+        unitSecBtn.addEventListener('click', () => {
+          state.stepUnit = 'sec';
+          syncControlPanelUI({ syncInputs: false });
+          saveState();
+        });
+        unitFrameBtn.addEventListener('click', () => {
+          state.stepUnit = 'frame';
+          syncControlPanelUI({ syncInputs: false });
+          saveState();
+        });
+
+        // 播放與時間軸控制
         playPauseBtn.addEventListener('click', () => {
           if (!state.hasVideo) {
-            showToast('請先匯入影片或載入測試計時影片', 'warning');
+            showToast('請先匯入影片或載入測試計時影片。', 'warn');
             return;
           }
           if (video.paused || video.ended) {
             state.videoPrimed = true;
+            clearBoundaryTimer();
             state.pendingBoundaryCheck = null;
-            video.play().catch(() => {
-              showToast('影片播放失敗，請確認影片格式是否支援', 'error');
-            });
+            const dur = getEffectiveDuration();
+            if (video.ended || (dur !== null && video.currentTime >= dur - 0.02)) {
+              applyCurrentTimeToVideoElement(0);
+            }
+            const p = video.play();
+            if (p && typeof p.catch === 'function') {
+              p.catch(() => showToast('播放失敗，請確認影片格式是否支援。', 'error'));
+            }
           } else {
             video.pause();
           }
         });
 
-        video.addEventListener('play', updatePlayPauseUI);
-        video.addEventListener('pause', updatePlayPauseUI);
-        video.addEventListener('ended', updatePlayPauseUI);
-
+        video.addEventListener('play', () => {
+          playPauseBtn.textContent = '⏸ 暫停';
+          startPlayLoop();
+        });
+        video.addEventListener('pause', () => {
+          playPauseBtn.textContent = '▶ 播放';
+          stopPlayLoop();
+          updateTimeReadout(video.currentTime);
+        });
+        video.addEventListener('ended', () => {
+          playPauseBtn.textContent = '▶ 播放';
+          stopPlayLoop();
+          updateTimeReadout(video.currentTime);
+        });
         video.addEventListener('timeupdate', () => {
-          if (state.isResolvingDuration) return;
-          updateTimeReadout(video.currentTime || 0);
+          updateTimeReadout(video.currentTime);
         });
-
-        // 定位完成後進行實體結尾二段比對（防禦異常影片標頭）
         video.addEventListener('seeked', () => {
-          if (state.isResolvingDuration) return;
-          updateTimeReadout(video.currentTime || 0);
-
-          const chk = state.pendingBoundaryCheck;
-          if (!chk || chk.token !== state.seekToken) return;
-          state.pendingBoundaryCheck = null;
-
-          const actual = cleanTimeNumber(video.currentTime || 0);
-          const shortfall = chk.nextTime - actual;
-          const hitWallEarly =
-            shortfall > Math.max(0.12, chk.stepSec * 0.25) &&
-            actual >= chk.baseTime - 0.01 &&
-            (video.ended || actual <= chk.nextTime - 0.1);
-
-          if (hitWallEarly) {
-            state.knownDuration = actual;
-            const targetRow = state.rows[chk.targetRowIdx];
-            if (targetRow && targetRow.values.every((v) => String(v ?? '').trim() === '')) {
-              state.rows.splice(chk.targetRowIdx, 1);
-              renderTable();
-              saveState();
-            }
-            showEndOfVideoModal(
-              chk.baseTime,
-              actual,
-              `影片實際結尾位於 ${formatTime3(actual)} 秒，無法完整前進指定間隔 (${formatStepDescription()})。已自動移除超出的空白列，您可以直接複製已記錄數據。`
-            );
+          const cur = cleanTimeNumber(video.currentTime || 0);
+          updateTimeReadout(cur);
+          if (state.pendingBoundaryCheck) {
+            evaluateBoundaryCheck(state.pendingBoundaryCheck, cur);
           }
         });
 
-        // 時間軸拖曳控制
-        timelineSlider.addEventListener('pointerdown', () => {
-          state.isDraggingSlider = true;
-          state.pendingBoundaryCheck = null;
-        });
-        timelineSlider.addEventListener('input', (e) => {
-          state.isDraggingSlider = true;
+        videoScrubber.addEventListener('pointerdown', () => { state.isScrubbing = true; });
+        videoScrubber.addEventListener('input', () => {
           if (!state.hasVideo) return;
-          const target = parseFloat(e.target.value) || 0;
+          state.isScrubbing = true;
+          clearBoundaryTimer();
+          state.pendingBoundaryCheck = null;
+          const t = Number(videoScrubber.value) || 0;
           if (!video.paused) video.pause();
-          applyCurrentTimeToVideoElement(target);
-          currentTimeReadout.textContent = formatTime3(target);
-          currentFrameReadout.textContent = `#${computeFrame(target)}`;
+          applyCurrentTimeToVideoElement(t);
+          updateTimeReadout(t);
         });
-        const finishSliderDrag = () => {
-          state.isDraggingSlider = false;
+        const finishScrub = () => {
+          state.isScrubbing = false;
+          updateTimeReadout();
         };
-        timelineSlider.addEventListener('pointerup', finishSliderDrag);
-        timelineSlider.addEventListener('pointercancel', finishSliderDrag);
-        timelineSlider.addEventListener('change', finishSliderDrag);
+        videoScrubber.addEventListener('pointerup', finishScrub);
+        videoScrubber.addEventListener('change', finishScrub);
 
-        // 影片畫面縮放倍率切換
-        videoZoomBtn.addEventListener('click', cycleVideoZoom);
+        stepBackBtn.addEventListener('click', () => stepVideoByInterval(-1));
+        stepFwdBtn.addEventListener('click', () => stepVideoByInterval(1));
 
-        // 取樣起點輸入框（自由小數輸入如 1.1、2.5，輸入過程中不吞掉小數點）
-        startTimeInput.addEventListener('input', (e) => {
-          const cleaned = normalizeDecimalInput(e.target.value);
-          if (e.target.value !== cleaned) e.target.value = cleaned;
-          if (cleaned === '') return;
-          const val = parseFloat(cleaned);
-          if (Number.isFinite(val) && val >= 0) {
-            state.startTime = cleanTimeNumber(val);
-            saveState();
-          }
-        });
-        startTimeInput.addEventListener('blur', () => {
-          const cleaned = normalizeDecimalInput(startTimeInput.value);
-          const val = parseFloat(cleaned);
-          state.startTime = Number.isFinite(val) && val >= 0 ? cleanTimeNumber(val) : 0;
-          startTimeInput.value = String(state.startTime);
-          saveState();
-        });
-
-        // 帶入目前畫面時間作為起點
-        document.getElementById('bringCurrentTimeBtn').addEventListener('click', () => {
-          const cur = state.hasVideo ? cleanTimeNumber(video.currentTime || 0) : 0;
-          state.startTime = cur;
-          startTimeInput.value = formatTime3(cur);
-          saveState();
-          showToast(`已將目前時間 ${formatTime3(cur)} 秒設為取樣起點`, 'info');
-        });
-
-        // 每次前進間隔輸入框（自由小數輸入）
-        stepValueInput.addEventListener('input', (e) => {
-          const cleaned = normalizeDecimalInput(e.target.value);
-          if (e.target.value !== cleaned) e.target.value = cleaned;
-          if (cleaned === '') return;
-          const val = parseFloat(cleaned);
-          if (Number.isFinite(val) && val > 0) {
-            state.stepValue = val;
-            updateStepHint();
-            saveState();
-          }
-        });
-        stepValueInput.addEventListener('blur', () => {
-          const cleaned = normalizeDecimalInput(stepValueInput.value);
-          const val = parseFloat(cleaned);
-          if (!Number.isFinite(val) || val <= 0) {
-            state.stepValue = state.stepUnit === 'frames' ? 1 : 1;
-          } else {
-            state.stepValue = val;
-          }
-          stepValueInput.value = String(state.stepValue);
-          updateStepHint();
-          saveState();
-        });
-
-        // 間隔單位切換（秒 / 影格）
-        document.querySelectorAll('.step-unit-btn').forEach((btn) => {
+        zoomBtns.forEach((btn) => {
           btn.addEventListener('click', () => {
-            const unit = btn.dataset.unit;
-            if (unit !== 'seconds' && unit !== 'frames') return;
-            state.stepUnit = unit;
-            syncControlPanelUI();
-            saveState();
+            const z = Number(btn.dataset.zoom) || 1;
+            state.zoom = z;
+            if (z <= 1.01) {
+              state.panX = 0;
+              state.panY = 0;
+            }
+            applyVideoTransform();
           });
         });
 
-        // 從起點開始連續記錄 & 手動前進／後退間隔
-        document.getElementById('startRecordingBtn').addEventListener('click', () => {
-          startContinuousRecordingFromStart('auto');
-        });
-        document.getElementById('stepBackBtn').addEventListener('click', () => stepVideoByInterval(-1));
-        document.getElementById('stepForwardBtn').addEventListener('click', () => stepVideoByInterval(1));
+        // 從起點開始連續記錄
+        startRecordingBtn.addEventListener('click', startContinuousRecordingFromStart);
 
-        // 表格列數與欄數控制按鈕
-        document.getElementById('decRowBtn').addEventListener('click', removeLastRow);
-        document.getElementById('incRowBtn').addEventListener('click', addManualRow);
-        document.getElementById('decColBtn').addEventListener('click', () => {
-          requestRemoveCustomColumn(state.customCols.length - 1);
-        });
-        document.getElementById('incColBtn').addEventListener('click', addCustomColumn);
-
-        // 切換鎖定模式 / 修改模式
-        document.getElementById('toggleEditModeBtn').addEventListener('click', () => {
-          setEditMode(!state.editMode);
-        });
-        document.getElementById('bannerDoneEditBtn').addEventListener('click', () => {
-          setEditMode(false);
+        // 表格工具列
+        metaColumnModeSelect.addEventListener('change', () => {
+          const val = metaColumnModeSelect.value;
+          if (val === 'time' || val === 'frame' || val === 'both') {
+            state.metaColumnMode = val;
+            renderTable();
+            saveState();
+            const labelMap = { time: '時間 (s)', frame: '影格數', both: '影格數＋時間 (s)' };
+            showToast(`前置欄已切換為「${labelMap[val]}」（複製與顯示同步）`, 'info', 1800);
+          }
         });
 
-        // 一鍵複製與清除重設
-        document.getElementById('copyTsvBtn').addEventListener('click', copyTableToClipboard);
-        document.getElementById('clearAllBtn').addEventListener('click', () => {
+        decRowBtn.addEventListener('click', () => {
+          if (state.rows.length === 0) return;
+          const last = state.rows[state.rows.length - 1];
+          const hasData = last.values.some((v) => String(v ?? '').trim() !== '');
+          const doPop = () => {
+            state.rows.pop();
+            state.activeRowIdx = Math.min(state.activeRowIdx, state.rows.length - 1);
+            renderTable();
+            saveState();
+          };
+          if (hasData) {
+            openConfirmModal('刪除末列確認', `最後一列（第 ${state.rows.length} 列）已有數據，確定要刪除嗎？`, '確定刪除', doPop);
+          } else {
+            doPop();
+          }
+        });
+
+        incRowBtn.addEventListener('click', addRowAtCurrentTime);
+        decColBtn.addEventListener('click', () => removeColumnAt(state.columns.length - 1));
+        incColBtn.addEventListener('click', addColumn);
+
+        const setEditMode = (editing) => {
+          state.editMode = editing;
+          updateModeUI();
+          renderTable();
+          showToast(editing ? '已切換為修改模式：可編輯時間與影格' : '已切換回鎖定模式：按 Enter 自動推進', 'info', 1800);
+        };
+        toggleEditModeBtn.addEventListener('click', () => setEditMode(!state.editMode));
+        exitEditModeBtn.addEventListener('click', () => setEditMode(false));
+
+        copyTsvBtn.addEventListener('click', copyTableToClipboard);
+
+        clearAllBtn.addEventListener('click', () => {
           if (state.rows.length === 0) {
-            showToast('表格目前已經是空的', 'info');
+            showToast('表格目前已經是空的。', 'info', 1400);
             return;
           }
-          clearConfirmModal.classList.remove('hidden');
+          openConfirmModal(
+            '清除所有數據確認',
+            `確定要清除全部 ${state.rows.length} 列實驗數據嗎？（影片與欄位設定會保留）`,
+            '確定清除',
+            () => {
+              state.rows = [];
+              state.activeRowIdx = -1;
+              renderTable();
+              saveState();
+              showToast('已清除全部實驗數據。', 'info', 1800);
+            }
+          );
         });
 
-        // 開始記錄確認視窗按鈕
-        document.getElementById('cancelStartModalBtn').addEventListener('click', () => {
-          startActionModal.classList.add('hidden');
-        });
-        document.getElementById('appendStartRowBtn').addEventListener('click', () => {
-          startActionModal.classList.add('hidden');
-          startContinuousRecordingFromStart('append');
-        });
-        document.getElementById('overwriteStartRowBtn').addEventListener('click', () => {
-          startActionModal.classList.add('hidden');
-          startContinuousRecordingFromStart('overwrite');
-        });
-
-        // 刪除欄位確認視窗按鈕
-        document.getElementById('cancelDeleteColBtn').addEventListener('click', () => {
-          state.pendingDeleteColIndex = null;
-          deleteColConfirmModal.classList.add('hidden');
-        });
-        document.getElementById('confirmDeleteColBtn').addEventListener('click', () => {
-          const idx = state.pendingDeleteColIndex;
-          state.pendingDeleteColIndex = null;
-          deleteColConfirmModal.classList.add('hidden');
-          if (idx !== null) performRemoveCustomColumn(idx);
-        });
-
-        // 清除資料列確認視窗按鈕
-        document.getElementById('cancelClearModalBtn').addEventListener('click', () => {
-          clearConfirmModal.classList.add('hidden');
-        });
-        document.getElementById('confirmClearModalBtn').addEventListener('click', () => {
-          clearConfirmModal.classList.add('hidden');
-          state.rows = [];
-          renderTable();
+        // 表頭事件委派（修改欄位名稱、刪除單欄）
+        tableHead.addEventListener('input', (e) => {
+          const target = e.target;
+          if (!target.classList.contains('col-name-input')) return;
+          const colIdx = Number(target.dataset.colIdx);
+          if (!state.columns[colIdx]) return;
+          state.columns[colIdx].name = target.value;
           saveState();
-          showToast('已清除全部資料列', 'info');
         });
 
-        // 手動複製備援視窗關閉按鈕
-        document.getElementById('closeFallbackCopyBtn').addEventListener('click', () => {
-          fallbackCopyModal.classList.add('hidden');
+        tableHead.addEventListener('blur', (e) => {
+          const target = e.target;
+          if (!target.classList.contains('col-name-input')) return;
+          const colIdx = Number(target.dataset.colIdx);
+          if (!state.columns[colIdx]) return;
+          if (target.value.trim() === '') {
+            const fallback = `數據 ${colIdx + 1}`;
+            state.columns[colIdx].name = fallback;
+            target.value = fallback;
+            saveState();
+          }
+        }, true);
+
+        tableHead.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action="delete-col"]');
+          if (!btn) return;
+          removeColumnAt(Number(btn.dataset.colIdx));
         });
 
-        // 影片結尾通知彈窗事件（含點擊遮罩與 Escape / Enter 鍵關閉）
-        document.getElementById('endModalCloseBtn').addEventListener('click', closeEndOfVideoModal);
-        document.getElementById('endModalCopyBtn').addEventListener('click', () => {
-          copyTableToClipboard();
+        // 表身事件委派（鎖定提示、編輯同步、Enter 自動推進、刪列）
+        tableBody.addEventListener('click', (e) => {
+          const delBtn = e.target.closest('button[data-action="delete-row"]');
+          if (delBtn) {
+            const tr = delBtn.closest('tr');
+            if (!tr) return;
+            const rowIdx = Number(tr.dataset.rowIdx);
+            const row = state.rows[rowIdx];
+            if (!row) return;
+            const hasData = row.values.some((v) => String(v ?? '').trim() !== '');
+            const doDel = () => {
+              state.rows.splice(rowIdx, 1);
+              if (state.activeRowIdx >= state.rows.length) state.activeRowIdx = state.rows.length - 1;
+              renderTable();
+              saveState();
+            };
+            if (hasData) {
+              openConfirmModal('刪除列確認', `確定要刪除第 ${rowIdx + 1} 列的實驗數據嗎？`, '確定刪除', doDel);
+            } else {
+              doDel();
+            }
+            return;
+          }
+
+          if (e.target.classList.contains('meta-locked')) {
+            showToast('目前為鎖定模式，點擊右上角「🔒 鎖定模式」切換為修改模式即可編輯。', 'info', 2200);
+          }
         });
+
+        tableBody.addEventListener('focusin', (e) => {
+          if (!e.target.classList.contains('cell-input')) return;
+          const tr = e.target.closest('tr');
+          if (!tr) return;
+          const rowIdx = Number(tr.dataset.rowIdx);
+          highlightActiveRow(rowIdx);
+          scrollRowIntoTableContainer(tr);
+          setTimeout(() => window.scrollTo(0, 0), 30);
+        });
+
+        tableBody.addEventListener('input', (e) => {
+          const input = e.target;
+          if (!input.classList.contains('cell-input')) return;
+          const tr = input.closest('tr');
+          if (!tr) return;
+          const rowIdx = Number(tr.dataset.rowIdx);
+          const row = state.rows[rowIdx];
+          if (!row) return;
+
+          const kind = input.dataset.kind;
+          if (kind === 'data') {
+            const colIdx = Number(input.dataset.colIdx);
+            row.values[colIdx] = input.value;
+            saveState();
+            return;
+          }
+
+          if (!state.editMode) return;
+
+          if (kind === 'frame') {
+            const parsed = parseDecimalInput(input.value, { allowZero: true });
+            if (parsed !== null) {
+              row.frame = Math.max(0, Math.round(parsed));
+              row.time = calcTimeFromFrame(row.frame);
+              const pairTime = tr.querySelector('input[data-kind="time"]');
+              if (pairTime) pairTime.value = formatTime3(row.time);
+              previewRowTimeIfNeeded(row.time);
+              saveState();
+            }
+          } else if (kind === 'time') {
+            const parsed = parseDecimalInput(input.value, { allowZero: true });
+            if (parsed !== null) {
+              row.time = cleanTimeNumber(parsed);
+              row.frame = calcFrameFromTime(row.time);
+              const pairFrame = tr.querySelector('input[data-kind="frame"]');
+              if (pairFrame) pairFrame.value = String(row.frame);
+              previewRowTimeIfNeeded(row.time);
+              saveState();
+            }
+          }
+        });
+
+        tableBody.addEventListener('blur', (e) => {
+          const input = e.target;
+          if (!input.classList.contains('cell-input') || !state.editMode) return;
+          const tr = input.closest('tr');
+          if (!tr) return;
+          const rowIdx = Number(tr.dataset.rowIdx);
+          const row = state.rows[rowIdx];
+          if (!row) return;
+
+          if (input.dataset.kind === 'frame') {
+            input.value = String(row.frame);
+          } else if (input.dataset.kind === 'time') {
+            input.value = formatTime3(row.time);
+          }
+        }, true);
+
+        tableBody.addEventListener('keydown', (e) => {
+          // 防止注音/中文輸入法選字確認時誤觸發自動前進
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key !== 'Enter') return;
+          const input = e.target;
+          if (!input.classList.contains('cell-input')) return;
+          const tr = input.closest('tr');
+          if (!tr) return;
+
+          e.preventDefault();
+          const rowIdx = Number(tr.dataset.rowIdx);
+          const kind = input.dataset.kind;
+          const colIdx = kind === 'data' ? Number(input.dataset.colIdx) : -1;
+          handleTableEnterKey(rowIdx, kind, colIdx);
+        });
+
+        // 確認彈窗
+        confirmCancelBtn.addEventListener('click', closeConfirmModal);
+        confirmModal.addEventListener('click', (e) => {
+          if (e.target === confirmModal) closeConfirmModal();
+        });
+        confirmOkBtn.addEventListener('click', () => {
+          const fn = state.confirmCallback;
+          closeConfirmModal();
+          if (typeof fn === 'function') fn();
+        });
+
+        // 影片結尾通知彈窗
+        endModalCloseBtn.addEventListener('click', closeEndOfVideoModal);
+        endModalCopyBtn.addEventListener('click', copyTableToClipboard);
         endOfVideoModal.addEventListener('click', (e) => {
           if (e.target === endOfVideoModal) closeEndOfVideoModal();
         });
 
+        // 手動複製備援視窗
+        closeFallbackCopyBtn.addEventListener('click', () => fallbackCopyModal.classList.add('hidden'));
+        fallbackCopyModal.addEventListener('click', (e) => {
+          if (e.target === fallbackCopyModal) fallbackCopyModal.classList.add('hidden');
+        });
+
+        // 全域鍵盤快捷關閉（依層級從最上層關閉）
         window.addEventListener('keydown', (e) => {
-          if (endOfVideoModal.classList.contains('hidden')) return;
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            closeEndOfVideoModal();
-          } else if (e.key === 'Enter' && Date.now() - state.endModalOpenedAt > 350) {
-            e.preventDefault();
-            closeEndOfVideoModal();
+          if (!fallbackCopyModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              fallbackCopyModal.classList.add('hidden');
+            }
+            return;
+          }
+          if (!confirmModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              closeConfirmModal();
+            }
+            return;
+          }
+          if (!endOfVideoModal.classList.contains('hidden')) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              closeEndOfVideoModal();
+            } else if (e.key === 'Enter' && Date.now() - state.endModalOpenedAt > 350) {
+              e.preventDefault();
+              closeEndOfVideoModal();
+            }
           }
         });
       }
 
-      // =========================================================================
-      // 15. 頁面啟動初始化
-      // =========================================================================
-      document.addEventListener('DOMContentLoaded', () => {
-        detectInAppWebView();
-        setupVisualViewportSync();
-        setupVideoZoomAndPan();
+      // === 初始化 ===
+      function init() {
+        detectInAppBrowser();
         loadState();
         syncControlPanelUI();
-        updateEditModeUI();
         renderTable();
-        updateTimeReadout(state.startTime);
-        updatePlayPauseUI();
+        updateTimeReadout(0);
+        applyVideoTransform();
+        setupVideoPan();
+        setupVisualViewportSync();
         bindEvents();
-      });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
     })();
   </script>
 </body>
