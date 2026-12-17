@@ -61,12 +61,12 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* 防止 iPadOS / iOS 聚焦時自動放大畫面 */
+    /* 防止 iPadOS / iOS 聚焦輸入框時自動放大畫面 */
     .no-ios-zoom {
       font-size: 16px !important;
     }
 
-    button, select, input {
+    button, select, input, textarea {
       font-family: inherit;
     }
 
@@ -247,18 +247,6 @@
       height: clamp(235px, 46vh, 390px);
       min-height: 190px;
       flex-shrink: 0;
-    }
-
-    @media (max-width: 679px) {
-      #workspaceTop {
-        grid-template-columns: 1fr;
-        height: auto;
-        max-height: 52vh;
-        overflow-y: auto;
-      }
-      #videoViewport {
-        min-height: 150px;
-      }
     }
 
     #videoPanel {
@@ -1054,6 +1042,21 @@
       padding: 4px 7px;
     }
 
+    /* 窄螢幕直向才改上下堆疊，並同步覆蓋 keyboard-open 避免右欄擠壓 */
+    @media (max-width: 640px) {
+      #workspaceTop,
+      body.keyboard-open #workspaceTop {
+        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 0;
+        max-height: 52vh;
+        overflow-y: auto;
+      }
+      #videoViewport {
+        min-height: 140px;
+      }
+    }
+
     /* 彈窗共通樣式 */
     .modal-backdrop {
       position: fixed;
@@ -1388,9 +1391,12 @@
         isTestVideo: false,
         videoPrimed: false,
         loadToken: 0,
+        activeLoadCleanup: null,
         seekSeq: 0,
+        lastRequestedSeekTime: null,
         pendingBoundaryCheck: null,
         boundaryFallbackTimer: null,
+        boundaryRetryCount: 0,
         playRafId: null,
         isScrubbing: false,
         zoom: 1,
@@ -1522,6 +1528,10 @@
       }
 
       function getLiveStartTime() {
+        if (normalizeNumericString(startTimeInput.value) === '') {
+          state.startTime = 0;
+          return 0;
+        }
         const parsed = parseDecimalInput(startTimeInput.value, { allowZero: true, allowNegative: false });
         if (parsed !== null) {
           state.startTime = cleanTimeNumber(parsed);
@@ -1563,6 +1573,13 @@
           return cleanTimeNumber(state.knownDuration);
         }
         return null;
+      }
+
+      function blurActiveCell() {
+        const active = document.activeElement;
+        if (active && active.classList.contains('cell-input')) {
+          active.blur();
+        }
       }
 
       // === Toast 提示 ===
@@ -1651,8 +1668,7 @@
 
       function scrollRowIntoTableContainer(tr) {
         if (!tr || !tableScrollWrap) return;
-        const thead = tableHead;
-        const stickyH = thead ? thead.offsetHeight : 0;
+        const stickyH = tableHead ? tableHead.offsetHeight : 0;
         const rowTop = tr.offsetTop;
         const rowBottom = rowTop + tr.offsetHeight;
         const viewTop = tableScrollWrap.scrollTop + stickyH;
@@ -1661,6 +1677,19 @@
           tableScrollWrap.scrollTop = Math.max(0, rowTop - stickyH - 4);
         } else if (rowBottom > viewBottom) {
           tableScrollWrap.scrollTop = Math.max(0, rowBottom - tableScrollWrap.clientHeight + 4);
+        }
+      }
+
+      function scrollCellHorizontallyIntoView(input) {
+        if (!input || !tableScrollWrap) return;
+        const td = input.closest('td');
+        if (!td) return;
+        const wrapRect = tableScrollWrap.getBoundingClientRect();
+        const tdRect = td.getBoundingClientRect();
+        if (tdRect.left < wrapRect.left + 8) {
+          tableScrollWrap.scrollLeft = Math.max(0, tableScrollWrap.scrollLeft - (wrapRect.left + 8 - tdRect.left));
+        } else if (tdRect.right > wrapRect.right - 8) {
+          tableScrollWrap.scrollLeft += (tdRect.right - (wrapRect.right - 8));
         }
       }
 
@@ -1866,9 +1895,10 @@
           clearTimeout(state.boundaryFallbackTimer);
           state.boundaryFallbackTimer = null;
         }
+        state.boundaryRetryCount = 0;
       }
 
-      function evaluateBoundaryCheck(chk, actualTime) {
+      function evaluateBoundaryCheck(chk, actualTime, { fromTimeout = false } = {}) {
         if (!chk) return;
         clearBoundaryTimer();
         state.pendingBoundaryCheck = null;
@@ -1879,10 +1909,13 @@
         const fellShort = shortBy > Math.max(0.03, chk.stepSec * 0.25) && chk.stepSec >= 0.03;
 
         if (didNotMove || fellShort) {
-          if (actual > 0.1 && video.readyState >= 2) {
+          // 僅在影片總長非有限值（例如 WebM Infinity）且非超時誤判時才記錄實體結尾
+          const hasFiniteNativeDuration = Number.isFinite(video.duration) && video.duration > 0;
+          if (!fromTimeout && !hasFiniteNativeDuration && actual > 0.1 && video.readyState >= 2) {
             state.knownDuration = actual;
             updateTimeReadout(actual);
           }
+
           let removedBlankRow = false;
           if (chk.targetRowIdx !== null && state.rows[chk.targetRowIdx]) {
             const targetRow = state.rows[chk.targetRowIdx];
@@ -1893,6 +1926,7 @@
               saveState();
               removedBlankRow = true;
             }
+            blurActiveCell();
           }
           const extraHint = removedBlankRow ? '已自動移除超出的空白列，' : '';
           showEndOfVideoModal(
@@ -1914,14 +1948,27 @@
       }
 
       function scheduleBoundaryFallback(seq, chk) {
-        clearBoundaryTimer();
+        if (state.boundaryFallbackTimer) {
+          clearTimeout(state.boundaryFallbackTimer);
+          state.boundaryFallbackTimer = null;
+        }
         if (!chk) return;
         state.boundaryFallbackTimer = setTimeout(() => {
-          if (state.seekSeq !== seq) return;
-          if (state.pendingBoundaryCheck === chk) {
-            evaluateBoundaryCheck(chk, video.currentTime || 0);
+          if (state.seekSeq !== seq || state.pendingBoundaryCheck !== chk) return;
+          // 高畫質長影片仍在解碼定位中時，先等待下一輪而非誤報到達結尾
+          if (video.seeking && state.boundaryRetryCount < 2) {
+            state.boundaryRetryCount += 1;
+            scheduleBoundaryFallback(seq, chk);
+            return;
           }
-        }, 500);
+          if (video.seeking) {
+            // 仍在定位中就放棄本次超時判定，避免誤刪資料列
+            clearBoundaryTimer();
+            state.pendingBoundaryCheck = null;
+            return;
+          }
+          evaluateBoundaryCheck(chk, video.currentTime || 0, { fromTimeout: true });
+        }, 1200);
       }
 
       function seekVideoExact(targetTime, options = {}) {
@@ -1931,6 +1978,7 @@
         state.pendingBoundaryCheck = boundaryCheck || null;
 
         if (!state.hasVideo) {
+          state.lastRequestedSeekTime = null;
           updateTimeReadout(targetTime);
           return;
         }
@@ -1938,6 +1986,7 @@
         const dur = getEffectiveDuration();
         let target = Math.max(0, cleanTimeNumber(targetTime));
         if (dur !== null && target > dur) target = dur;
+        state.lastRequestedSeekTime = target;
 
         if (!video.paused) {
           video.pause();
@@ -1947,6 +1996,7 @@
           if (state.seekSeq !== seq) return;
           const alreadyThere = Math.abs((video.currentTime || 0) - target) <= 0.0008 && video.readyState >= 2;
           if (alreadyThere) {
+            state.lastRequestedSeekTime = null;
             updateTimeReadout(target);
             if (state.pendingBoundaryCheck) {
               evaluateBoundaryCheck(state.pendingBoundaryCheck, video.currentTime || target);
@@ -1962,21 +2012,23 @@
 
         // 針對 iPad / 平板 Safari 未播放過影片時修改 currentTime 畫面不會重繪的特性進行解碼喚醒
         if (primeIfNeeded && !state.videoPrimed) {
-          state.videoPrimed = true;
           video.muted = true;
           try {
             const playPromise = video.play();
             if (playPromise && typeof playPromise.then === 'function') {
               playPromise
                 .then(() => {
+                  state.videoPrimed = true;
                   video.pause();
                   executeSeek();
                 })
                 .catch(() => {
+                  // 若遭自動播放政策攔截則不鎖定 videoPrimed，待下次使用者點擊手勢再喚醒
                   executeSeek();
                 });
               return;
             }
+            state.videoPrimed = true;
             video.pause();
           } catch (_) {
             // 降級直接定位
@@ -2005,7 +2057,7 @@
           return;
         }
 
-        // 部分瀏覽器錄製的 WebM 會回傳 Infinity，先以已知總長運作，並嘗試探測真實結尾
+        // 部分瀏覽器錄製的 WebM 會回傳 Infinity，若有已知總長直接使用，否則探測真實結尾
         if (state.knownDuration !== null && state.knownDuration > 0) {
           finishWithDuration(state.knownDuration);
           return;
@@ -2058,9 +2110,15 @@
         const url = URL.createObjectURL(blobOrFile);
         const token = ++state.loadToken;
 
+        if (typeof state.activeLoadCleanup === 'function') {
+          state.activeLoadCleanup();
+          state.activeLoadCleanup = null;
+        }
+
         stopPlayLoop();
         clearBoundaryTimer();
         state.pendingBoundaryCheck = null;
+        state.lastRequestedSeekTime = null;
         state.currentObjectUrl = url;
         state.hasVideo = true;
         state.knownDuration = Number.isFinite(knownDuration) && knownDuration > 0 ? cleanTimeNumber(knownDuration) : null;
@@ -2075,8 +2133,16 @@
         videoNameBadge.textContent = displayName;
         videoNameBadge.title = displayName;
 
-        const onLoaded = () => {
+        const cleanupListeners = () => {
           video.removeEventListener('loadedmetadata', onLoaded);
+          video.removeEventListener('error', onError);
+          if (state.activeLoadCleanup === cleanupListeners) {
+            state.activeLoadCleanup = null;
+          }
+        };
+
+        const onLoaded = () => {
+          cleanupListeners();
           if (state.currentObjectUrl !== url || state.loadToken !== token) return;
           const startT = getLiveStartTime();
           resolveVideoDurationAndSeek(startT, token);
@@ -2086,11 +2152,12 @@
         };
 
         const onError = () => {
-          video.removeEventListener('error', onError);
+          cleanupListeners();
           if (state.currentObjectUrl !== url || state.loadToken !== token) return;
           showToast('影片格式無法在目前瀏覽器解碼，請改用 MP4（H.264）或 MOV 影片。', 'error', 4200);
         };
 
+        state.activeLoadCleanup = cleanupListeners;
         video.addEventListener('loadedmetadata', onLoaded);
         video.addEventListener('error', onError);
         video.src = url;
@@ -2215,7 +2282,15 @@
         try {
           drawFrame(0);
           stream = testCanvas.captureStream(30);
-          recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          if (mimeType) {
+            try {
+              recorder = new MediaRecorder(stream, { mimeType });
+            } catch (_) {
+              recorder = new MediaRecorder(stream);
+            }
+          } else {
+            recorder = new MediaRecorder(stream);
+          }
         } catch (err) {
           if (stream) stream.getTracks().forEach((tr) => tr.stop());
           showToast('無法啟動影片錄製器，請直接匯入本機影片。', 'error', 3600);
@@ -2370,11 +2445,13 @@
 
           if (metaKind === 'frame') {
             input.value = String(row.frame);
-            input.setAttribute('inputmode', 'text');
+            input.inputMode = 'numeric';
+            input.setAttribute('inputmode', 'numeric');
             input.setAttribute('aria-label', `第 ${rowIdx + 1} 列影格數`);
           } else {
             input.value = formatTime3(row.time);
-            input.setAttribute('inputmode', 'text');
+            input.inputMode = 'decimal';
+            input.setAttribute('inputmode', 'decimal');
             input.setAttribute('aria-label', `第 ${rowIdx + 1} 列時間`);
           }
 
@@ -2390,12 +2467,13 @@
           tr.appendChild(td);
         });
 
-        // 自訂數據欄
+        // 自訂數據欄（一律使用 decimal 鍵盤模式，避免平板換列時跳回中文注音）
         state.columns.forEach((col, colIdx) => {
           const td = document.createElement('td');
           const input = document.createElement('input');
           input.type = 'text';
-          input.inputMode = 'text';
+          input.inputMode = 'decimal';
+          input.setAttribute('inputmode', 'decimal');
           input.autocomplete = 'off';
           input.setAttribute('autocorrect', 'off');
           input.setAttribute('autocapitalize', 'off');
@@ -2515,6 +2593,7 @@
         if (!input) return false;
         highlightActiveRow(rowIdx);
         scrollRowIntoTableContainer(tr);
+        scrollCellHorizontallyIntoView(input);
         try {
           input.focus({ preventScroll: true });
         } catch (_) {
@@ -2532,6 +2611,7 @@
         if (Math.abs((video.currentTime || 0) - target) <= 0.002) return;
         clearBoundaryTimer();
         state.pendingBoundaryCheck = null;
+        state.lastRequestedSeekTime = target;
         if (!video.paused) video.pause();
         applyCurrentTimeToVideoElement(target);
         updateTimeReadout(target);
@@ -2598,7 +2678,11 @@
           return;
         }
         const stepSec = getStepSeconds();
-        const baseTime = cleanTimeNumber(video.currentTime || 0);
+        const baseTime = cleanTimeNumber(
+          video.seeking && state.lastRequestedSeekTime !== null
+            ? state.lastRequestedSeekTime
+            : (video.currentTime || 0)
+        );
         const dur = getEffectiveDuration();
 
         if (direction > 0) {
@@ -2662,8 +2746,7 @@
 
         if (state.hasVideo && dur !== null && (baseTime >= dur - 0.002 || nextTime > dur + 0.002)) {
           seekVideoExact(dur, { primeIfNeeded: true });
-          const active = document.activeElement;
-          if (active && active.classList.contains('cell-input')) active.blur();
+          blurActiveCell();
           showEndOfVideoModal(baseTime, dur);
           return;
         }
@@ -2750,7 +2833,12 @@
           tempTa.setAttribute('readonly', '');
           tempTa.style.position = 'fixed';
           tempTa.style.top = '0';
-          tempTa.style.left = '-9999px';
+          tempTa.style.left = '0';
+          tempTa.style.width = '2px';
+          tempTa.style.height = '2px';
+          tempTa.style.padding = '0';
+          tempTa.style.border = '0';
+          tempTa.style.fontSize = '16px';
           tempTa.style.opacity = '0';
           document.body.appendChild(tempTa);
           tempTa.select();
@@ -2896,6 +2984,11 @@
 
         // 起點與前進間隔（輸入過程絕不覆寫 .value，避免大於 1 的小數點被吃掉）
         startTimeInput.addEventListener('input', () => {
+          if (normalizeNumericString(startTimeInput.value) === '') {
+            state.startTime = 0;
+            saveState();
+            return;
+          }
           const parsed = parseDecimalInput(startTimeInput.value, { allowZero: true });
           if (parsed !== null) {
             state.startTime = cleanTimeNumber(parsed);
@@ -2954,6 +3047,7 @@
           }
           if (video.paused || video.ended) {
             state.videoPrimed = true;
+            state.lastRequestedSeekTime = null;
             clearBoundaryTimer();
             state.pendingBoundaryCheck = null;
             const dur = getEffectiveDuration();
@@ -2971,6 +3065,7 @@
 
         video.addEventListener('play', () => {
           playPauseBtn.textContent = '⏸ 暫停';
+          state.lastRequestedSeekTime = null;
           startPlayLoop();
         });
         video.addEventListener('pause', () => {
@@ -2980,6 +3075,7 @@
         });
         video.addEventListener('ended', () => {
           playPauseBtn.textContent = '▶ 播放';
+          state.lastRequestedSeekTime = null;
           stopPlayLoop();
           updateTimeReadout(video.currentTime);
         });
@@ -2988,6 +3084,7 @@
         });
         video.addEventListener('seeked', () => {
           const cur = cleanTimeNumber(video.currentTime || 0);
+          state.lastRequestedSeekTime = null;
           updateTimeReadout(cur);
           if (state.pendingBoundaryCheck) {
             evaluateBoundaryCheck(state.pendingBoundaryCheck, cur);
@@ -3001,6 +3098,7 @@
           clearBoundaryTimer();
           state.pendingBoundaryCheck = null;
           const t = Number(videoScrubber.value) || 0;
+          state.lastRequestedSeekTime = t;
           if (!video.paused) video.pause();
           applyCurrentTimeToVideoElement(t);
           updateTimeReadout(t);
@@ -3010,6 +3108,7 @@
           updateTimeReadout();
         };
         videoScrubber.addEventListener('pointerup', finishScrub);
+        videoScrubber.addEventListener('pointercancel', finishScrub);
         videoScrubber.addEventListener('change', finishScrub);
 
         stepBackBtn.addEventListener('click', () => stepVideoByInterval(-1));
@@ -3103,6 +3202,14 @@
           saveState();
         });
 
+        tableHead.addEventListener('keydown', (e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter' && e.target.classList.contains('col-name-input')) {
+            e.preventDefault();
+            e.target.blur();
+          }
+        });
+
         tableHead.addEventListener('blur', (e) => {
           const target = e.target;
           if (!target.classList.contains('col-name-input')) return;
@@ -3158,6 +3265,7 @@
           const rowIdx = Number(tr.dataset.rowIdx);
           highlightActiveRow(rowIdx);
           scrollRowIntoTableContainer(tr);
+          scrollCellHorizontallyIntoView(e.target);
           setTimeout(() => window.scrollTo(0, 0), 30);
         });
 
@@ -3228,9 +3336,11 @@
           const tr = input.closest('tr');
           if (!tr) return;
 
+          const kind = input.dataset.kind;
+          if (!state.editMode && kind !== 'data') return;
+
           e.preventDefault();
           const rowIdx = Number(tr.dataset.rowIdx);
-          const kind = input.dataset.kind;
           const colIdx = kind === 'data' ? Number(input.dataset.colIdx) : -1;
           handleTableEnterKey(rowIdx, kind, colIdx);
         });
